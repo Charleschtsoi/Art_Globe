@@ -3,6 +3,13 @@ import { museumNameToZhHant } from './museumNamesZhHant.js'
 import { CONTENT_ZH_HANT_BY_ID } from './contentZhHant.js'
 import { CONTENT_ZH_HANT_GENERATED_BY_ID } from './contentZhHantGenerated.js'
 import { getCityForMuseum } from '../constants/museumCities.js'
+import {
+  extractNumericYear,
+  isMissingMetadata,
+  resolveValidatedPeriod,
+  sanitizeArtistDisplay,
+  sanitizeTitleDisplay
+} from '../lib/artworkQuality.js'
 
 const AUTO_PROSE_EN = 'Historical background will be expanded in future dataset updates'
 
@@ -67,14 +74,15 @@ function mapCountryToZhHant(rawCountry) {
 }
 
 function mapArtistToZhHant(rawArtist, unknownArtist) {
-  const key = String(rawArtist ?? '').trim().toLowerCase()
-  if (!key || key === 'unknown artist') return unknownArtist
-  return ARTIST_ZH_HANT.get(key) || rawArtist
+  const cleaned = sanitizeArtistDisplay(rawArtist, unknownArtist)
+  const key = cleaned.toLowerCase()
+  if (!key || key === 'unknown artist' || cleaned === unknownArtist) return unknownArtist
+  return ARTIST_ZH_HANT.get(key) || cleaned
 }
 
 function localizeTitle(rawTitle, unknownTitle) {
-  const title = String(rawTitle ?? '').trim()
-  if (!title || title.toLowerCase() === 'untitled') return unknownTitle
+  const title = sanitizeTitleDisplay(rawTitle, '')
+  if (!title) return unknownTitle
   // Keep existing CJK as-is; otherwise wrap with Chinese book-title marks.
   if (/[\u3400-\u9FFF]/u.test(title)) return title
   return `《${title}》`
@@ -98,16 +106,29 @@ function localizeBody(raw, overlay, key, displayTitle, displayArtist, t) {
  * Add display* fields for UI without mutating canonical filter/merge fields.
  */
 export function localizeArtworkDisplay(art, locale) {
-  if (!art || locale === 'en') {
+  if (!art) return art
+
+  const validatedPeriod = resolveValidatedPeriod(art)
+  const extractedYear = extractNumericYear(art)
+
+  if (locale === 'en') {
+    const rawYear = art.creation_year ?? art.year
+    const displayYear = !isMissingMetadata(rawYear)
+      ? rawYear
+      : extractedYear != null
+        ? String(extractedYear)
+        : translate('en', 'unknown.year')
+
     return {
       ...art,
-      displayTitle: art.title,
-      displayArtist: art.artist,
+      displayTitle: sanitizeTitleDisplay(art.title, translate('en', 'unknown.title')),
+      displayArtist: sanitizeArtistDisplay(art.artist, translate('en', 'unknown.artist')),
       displayMuseumName: art.museumName,
       displayCity: art.current_location?.city ?? '',
       displayCountry: art.current_location?.country ?? '',
       displayMedium: art.medium,
-      displayYear: art.creation_year ?? art.year,
+      displayYear,
+      displayPeriod: validatedPeriod,
       displayDescription: art.historical_text || art.description || '',
       displayHistorical: art.historical_text || art.description || ''
     }
@@ -134,7 +155,11 @@ export function localizeArtworkDisplay(art, locale) {
     overlay.medium ?? (art.medium === 'Unknown medium' ? unknownMedium : art.medium)
 
   const y = art.creation_year ?? art.year
-  const displayYear = y === 'Unknown' ? unknownYear : y
+  const displayYear = !isMissingMetadata(y)
+    ? y
+    : extractedYear != null
+      ? String(extractedYear)
+      : unknownYear
 
   const displayHistorical = localizeBody(
     art.historical_text,
@@ -163,6 +188,7 @@ export function localizeArtworkDisplay(art, locale) {
     displayCountry: mapCountryToZhHant(art.current_location?.country ?? ''),
     displayMedium,
     displayYear,
+    displayPeriod: validatedPeriod,
     displayDescription: displayHistorical || displayDescription,
     displayHistorical
   }

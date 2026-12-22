@@ -6,139 +6,318 @@ export function PeriodFilterPanel({
   showAllArtworks = false,
   setShowAllArtworks,
   isMobileLayout,
-  zIndex,
-  bottomOffset = 12
+  inspectorOpen = false,
+  zIndex
 }) {
+  const togglePeriod = (name) => {
+    setSelectedPeriods((prev) =>
+      prev.includes(name) ? prev.filter((item) => item !== name) : [...prev, name]
+    )
+  }
+
+  const formatPeriodName = (name) => {
+    const label = t(`period.${name}`)
+    return label === `period.${name}` ? name.replaceAll('_', ' ') : label
+  }
+
+  if (isMobileLayout) {
+    return (
+      <div
+        role="complementary"
+        aria-label={t('timeline.filtersAria')}
+        style={{
+          position: 'fixed',
+          top: 'calc(max(10px, env(safe-area-inset-top, 0px)) + 54px)',
+          left: 'max(10px, env(safe-area-inset-left, 0px))',
+          right: 'max(10px, env(safe-area-inset-right, 0px))',
+          zIndex,
+          display: 'flex',
+          flexDirection: 'column',
+          gap: 6,
+          pointerEvents: 'none'
+        }}
+      >
+        <div
+          className="ag-scroll-hidden"
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: 6,
+            overflowX: 'auto',
+            paddingBottom: 2,
+            pointerEvents: 'auto',
+            WebkitOverflowScrolling: 'touch'
+          }}
+        >
+          <button
+            type="button"
+            onClick={() => setSelectedPeriods([])}
+            aria-pressed={selectedPeriods.length === 0}
+            className="ag-glass"
+            style={{
+              flexShrink: 0,
+              height: 32,
+              padding: '0 12px',
+              borderRadius: 999,
+              fontSize: 12,
+              fontWeight: 600,
+              cursor: 'pointer',
+              color: selectedPeriods.length === 0 ? '#111521' : 'var(--ag-ink-primary)',
+              background:
+                selectedPeriods.length === 0
+                  ? 'var(--ag-accent-gold)'
+                  : 'var(--ag-glass-bg)',
+              borderColor:
+                selectedPeriods.length === 0
+                  ? 'var(--ag-accent-gold-bright)'
+                  : 'var(--ag-border-subtle)'
+            }}
+          >
+            {t('period.all')}
+          </button>
+          {datasetStats.periods.map(([name, count]) => {
+            const active = selectedPeriods.includes(name)
+            return (
+              <button
+                key={`period-${name}`}
+                type="button"
+                aria-pressed={active}
+                onClick={() => togglePeriod(name)}
+                className="ag-glass"
+                style={{
+                  flexShrink: 0,
+                  height: 32,
+                  padding: '0 11px',
+                  borderRadius: 999,
+                  fontSize: 12,
+                  fontWeight: active ? 600 : 500,
+                  cursor: 'pointer',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 6,
+                  color: active ? '#111521' : 'var(--ag-ink-primary)',
+                  background: active ? 'var(--ag-accent-gold)' : 'var(--ag-glass-bg)',
+                  borderColor: active ? 'var(--ag-accent-gold-bright)' : 'var(--ag-border-subtle)',
+                  textTransform: 'capitalize'
+                }}
+              >
+                <span>{formatPeriodName(name)}</span>
+                <span style={{ fontSize: 11, opacity: active ? 0.8 : 0.65 }}>
+                  {count.toLocaleString()}
+                </span>
+              </button>
+            )
+          })}
+        </div>
+
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 8,
+            pointerEvents: 'auto'
+          }}
+        >
+          <span
+            className="ag-glass"
+            style={{
+              padding: '4px 10px',
+              borderRadius: 999,
+              fontSize: 11,
+              color: 'var(--ag-ink-secondary)'
+            }}
+          >
+            {t('stats.visible')}: {datasetStats.visible.toLocaleString()} / {datasetStats.total.toLocaleString()}
+          </span>
+          <label
+            className="ag-glass"
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 7,
+              padding: '4px 10px',
+              borderRadius: 999,
+              fontSize: 11,
+              color: 'var(--ag-ink-secondary)',
+              cursor: 'pointer'
+            }}
+          >
+            <input
+              type="checkbox"
+              className="sr-only"
+              checked={showAllArtworks}
+              onChange={(event) => setShowAllArtworks?.(event.target.checked)}
+              data-testid="show-all-artworks-toggle"
+            />
+            <span className="ag-switch" data-checked={showAllArtworks ? 'true' : 'false'} aria-hidden="true">
+              <span className="ag-switch-thumb" />
+            </span>
+            <span>{t('stats.allImagesToggle')}</span>
+          </label>
+        </div>
+      </div>
+    )
+  }
+
   return (
     <div
       role="complementary"
       aria-label={t('timeline.filtersAria')}
+      className="ag-glass"
       style={{
         position: 'fixed',
-        left: 'max(12px, env(safe-area-inset-left, 0px))',
-        bottom: `max(${bottomOffset}px, env(safe-area-inset-bottom, 0px))`,
+        left: inspectorOpen ? 'calc((100vw - 416px) / 2)' : '50%',
+        bottom: 'max(16px, env(safe-area-inset-bottom, 0px))',
+        transform: 'translateX(-50%)',
         zIndex,
-        width: isMobileLayout ? 'min(220px, calc(100vw - 24px))' : 250,
-        background: 'rgba(32, 22, 14, 0.88)',
-        border: '1px solid rgba(212, 168, 83, 0.3)',
-        borderRadius: 10,
-        color: '#f5e6c8',
-        padding: '8px 9px',
-        boxShadow: '0 8px 22px rgba(0,0,0,0.28)',
-        pointerEvents: 'auto'
+        maxWidth: inspectorOpen ? 'min(760px, calc(100vw - 448px))' : 'min(880px, calc(100vw - 140px))',
+        borderRadius: 16,
+        padding: '10px 14px',
+        color: 'var(--ag-ink-primary)',
+        pointerEvents: 'auto',
+        transition: 'left 0.28s var(--ag-ease-spring), max-width 0.28s var(--ag-ease-spring)'
       }}
     >
-      <div style={{ fontSize: 12, fontWeight: 700, marginBottom: 5 }}>{t('stats.periodFilterTitle')}</div>
-      <div style={{ fontSize: 10, color: '#d9c4a1', marginBottom: 6 }}>
-        {t('stats.visible')}: {datasetStats.visible.toLocaleString()} / {datasetStats.total.toLocaleString()}
-      </div>
-      {selectedPeriods.length > 0 && (
-        <div style={{ fontSize: 9, color: '#b79d78', marginTop: -3, marginBottom: 6 }}>
-          {t('stats.filtersActive')}
-        </div>
-      )}
-      <label
+      <div
         style={{
           display: 'flex',
           alignItems: 'center',
-          gap: 6,
-          fontSize: 10,
-          color: '#e7d9c4',
+          justifyContent: 'space-between',
+          gap: 14,
           marginBottom: 8,
-          cursor: 'pointer'
+          flexWrap: 'wrap'
         }}
       >
-        <input
-          type="checkbox"
-          checked={showAllArtworks}
-          onChange={(event) => setShowAllArtworks?.(event.target.checked)}
-          data-testid="show-all-artworks-toggle"
-        />
-        {t('stats.showAllArtworks')}
-      </label>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
-        <div style={{ fontSize: 10, color: '#e7d9c4' }}>
-          {t('stats.byPeriod')} ({selectedPeriods.length})
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--ag-ink-primary)' }}>
+            {t('stats.periodFilterTitle')}
+          </span>
+          <span style={{ fontSize: 12, color: 'var(--ag-ink-secondary)' }}>
+            {t('stats.visible')}: {datasetStats.visible.toLocaleString()} / {datasetStats.total.toLocaleString()}
+          </span>
+          {selectedPeriods.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setSelectedPeriods([])}
+              className="ag-btn"
+              style={{
+                padding: '2px 8px',
+                fontSize: 11,
+                borderRadius: 999
+              }}
+            >
+              {t('stats.clear')} ({selectedPeriods.length})
+            </button>
+          )}
         </div>
+
+        <label
+          style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: 8,
+            fontSize: 12,
+            color: 'var(--ag-ink-secondary)',
+            cursor: 'pointer'
+          }}
+        >
+          <input
+            type="checkbox"
+            className="sr-only"
+            checked={showAllArtworks}
+            onChange={(event) => setShowAllArtworks?.(event.target.checked)}
+            data-testid="show-all-artworks-toggle"
+          />
+          <span className="ag-switch" data-checked={showAllArtworks ? 'true' : 'false'} aria-hidden="true">
+            <span className="ag-switch-thumb" />
+          </span>
+          <span>{t('stats.showAllArtworks')}</span>
+        </label>
+      </div>
+
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          flexWrap: 'wrap',
+          gap: 6
+        }}
+      >
         <button
           type="button"
           onClick={() => setSelectedPeriods([])}
-          disabled={selectedPeriods.length === 0}
+          aria-pressed={selectedPeriods.length === 0}
           style={{
-            border: '1px solid rgba(212, 168, 83, 0.35)',
-            background: 'rgba(42, 28, 18, 0.72)',
-            color: '#f5e6c8',
-            opacity: selectedPeriods.length === 0 ? 0.45 : 1,
-            borderRadius: 7,
-            padding: '2px 6px',
-            fontSize: 10,
-            cursor: selectedPeriods.length === 0 ? 'not-allowed' : 'pointer'
+            flexShrink: 0,
+            height: 30,
+            padding: '0 11px',
+            borderRadius: 999,
+            border:
+              selectedPeriods.length === 0
+                ? '1px solid var(--ag-accent-gold-bright)'
+                : '1px solid var(--ag-border-subtle)',
+            background:
+              selectedPeriods.length === 0
+                ? 'var(--ag-accent-gold)'
+                : 'rgba(255, 255, 255, 0.04)',
+            color: selectedPeriods.length === 0 ? '#111521' : 'var(--ag-ink-primary)',
+            fontSize: 12,
+            fontWeight: selectedPeriods.length === 0 ? 600 : 500,
+            cursor: 'pointer',
+            transition: 'all 0.16s ease'
           }}
         >
-          {t('stats.clear')}
+          {t('period.all')}
         </button>
-      </div>
-      <div
-        style={{
-          maxHeight: isMobileLayout ? 98 : 116,
-          overflowY: 'auto',
-          border: '1px solid rgba(212, 168, 83, 0.18)',
-          borderRadius: 8,
-          background: 'rgba(18, 12, 8, 0.52)',
-          padding: 3
-        }}
-      >
-        {datasetStats.periods.map(([name, count]) => (
-          <button
-            key={`period-${name}`}
-            type="button"
-            onClick={() =>
-              setSelectedPeriods((prev) =>
-                prev.includes(name) ? prev.filter((item) => item !== name) : [...prev, name]
-              )
-            }
-            style={{
-              display: 'flex',
-              justifyContent: 'space-between',
-              alignItems: 'center',
-              width: '100%',
-              fontSize: 10,
-              color: '#c8aa80',
-              background: selectedPeriods.includes(name) ? 'rgba(212, 168, 83, 0.2)' : 'transparent',
-              border: 'none',
-              borderRadius: 6,
-              cursor: 'pointer',
-              padding: '5px'
-            }}
-          >
-            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+
+        {datasetStats.periods.map(([name, count]) => {
+          const active = selectedPeriods.includes(name)
+          return (
+            <button
+              key={`period-${name}`}
+              type="button"
+              aria-pressed={active}
+              onClick={() => togglePeriod(name)}
+              style={{
+                flexShrink: 0,
+                height: 30,
+                padding: '0 11px',
+                borderRadius: 999,
+                border: active
+                  ? '1px solid var(--ag-accent-gold-bright)'
+                  : '1px solid var(--ag-border-subtle)',
+                background: active ? 'var(--ag-accent-gold)' : 'rgba(255, 255, 255, 0.04)',
+                color: active ? '#111521' : 'var(--ag-ink-primary)',
+                fontSize: 12,
+                fontWeight: active ? 600 : 500,
+                cursor: 'pointer',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 6,
+                textTransform: 'capitalize',
+                transition: 'all 0.16s ease'
+              }}
+            >
+              <span>{formatPeriodName(name)}</span>
               <span
-                aria-hidden="true"
                 style={{
-                  width: 12,
-                  height: 12,
-                  borderRadius: 3,
-                  border: '1px solid rgba(212, 168, 83, 0.55)',
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  fontSize: 9,
-                  color: '#f5e6c8',
-                  background: selectedPeriods.includes(name) ? 'rgba(212, 168, 83, 0.28)' : 'transparent'
+                  fontSize: 11,
+                  opacity: active ? 0.78 : 0.62,
+                  fontVariantNumeric: 'tabular-nums'
                 }}
               >
-                {selectedPeriods.includes(name) ? '✓' : ''}
+                {count.toLocaleString()}
               </span>
-              <span style={{ textTransform: 'capitalize' }}>
-                {t(`period.${name}`) === `period.${name}` ? name.replaceAll('_', ' ') : t(`period.${name}`)}
-              </span>
-            </span>
-            <span>{count.toLocaleString()}</span>
-          </button>
-        ))}
+            </button>
+          )
+        })}
       </div>
+
       {selectedPeriods.length > 0 && datasetStats.visible === 0 && (
-        <div style={{ fontSize: 10, color: '#b79d78', marginTop: 6 }}>{t('stats.empty')}</div>
+        <div style={{ fontSize: 12, color: 'var(--ag-accent-gold)', marginTop: 6 }}>
+          {t('stats.empty')}
+        </div>
       )}
     </div>
   )

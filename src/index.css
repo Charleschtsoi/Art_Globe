@@ -1,7 +1,34 @@
 @import 'tailwindcss';
 
 :root {
-  font-family: Inter, system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+  --font-sans: 'Inter', 'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --font-serif: 'Playfair Display', 'Noto Serif TC', Georgia, 'Times New Roman', serif;
+
+  /* Spatial Observatory & Museum Gallery Tokens */
+  --ag-canvas-bg: radial-gradient(ellipse 130% 95% at 50% 34%, #101933 0%, #0a1024 30%, #070b18 62%, #04060d 100%);
+  --ag-glass-bg: rgba(13, 17, 29, 0.74);
+  --ag-glass-bg-strong: rgba(14, 18, 30, 0.88);
+  --ag-panel-bg: rgba(14, 17, 26, 0.96);
+  --ag-surface-elevated: rgba(25, 31, 47, 0.76);
+  --ag-surface-hover: rgba(216, 179, 106, 0.14);
+  --ag-surface-active: rgba(216, 179, 106, 0.22);
+
+  --ag-border-subtle: rgba(255, 255, 255, 0.10);
+  --ag-border-gold: rgba(216, 179, 106, 0.34);
+  --ag-border-gold-strong: rgba(216, 179, 106, 0.68);
+
+  --ag-ink-primary: #f5f0e6;
+  --ag-ink-secondary: #bdb5a8;
+  --ag-ink-muted: #8c857a;
+  --ag-accent-gold: #d8b36a;
+  --ag-accent-gold-bright: #ecd092;
+
+  --ag-shadow-glass: 0 12px 36px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  --ag-shadow-sheet: 0 24px 64px rgba(0, 0, 0, 0.62), inset 0 1px 0 rgba(255, 255, 255, 0.07);
+  --ag-ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
+
+  font-family: var(--font-sans);
+  color-scheme: dark;
 }
 
 html {
@@ -22,6 +49,8 @@ body,
 
 body {
   height: 100%;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
 }
 
 #root {
@@ -40,8 +69,370 @@ body {
   border: 0;
 }
 
+/* Spatial Explore Shell */
+.ag-explore-root {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  min-height: 100dvh;
+  background: var(--ag-canvas-bg);
+  overflow: hidden;
+  font-family: var(--font-sans);
+  color: var(--ag-ink-primary);
+}
+
+.ag-serif {
+  font-family: var(--font-serif);
+}
+
+/* Functional-Layer Spatial Glass Surfaces */
+.ag-glass {
+  background: var(--ag-glass-bg);
+  backdrop-filter: blur(14px) saturate(130%);
+  -webkit-backdrop-filter: blur(14px) saturate(130%);
+  border: 1px solid var(--ag-border-subtle);
+  box-shadow: var(--ag-shadow-glass);
+}
+
+.ag-glass-strong {
+  background: var(--ag-glass-bg-strong);
+  backdrop-filter: blur(18px) saturate(135%);
+  -webkit-backdrop-filter: blur(18px) saturate(135%);
+  border: 1px solid var(--ag-border-subtle);
+  box-shadow: var(--ag-shadow-glass);
+}
+
+/* Accessible Focus Rings & Tactile Buttons */
+.ag-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border-radius: 10px;
+  border: 1px solid var(--ag-border-subtle);
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--ag-ink-primary);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 0.18s ease, border-color 0.18s ease, color 0.18s ease, transform 0.16s var(--ag-ease-spring), opacity 0.18s ease;
+}
+
+.ag-btn:hover:not(:disabled) {
+  background: var(--ag-surface-hover);
+  border-color: var(--ag-border-gold);
+}
+
+.ag-btn:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.ag-btn:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+.ag-btn-gold {
+  border-color: var(--ag-border-gold);
+  background: rgba(216, 179, 106, 0.16);
+  color: var(--ag-accent-gold-bright);
+  font-weight: 600;
+}
+
+.ag-btn-gold:hover:not(:disabled) {
+  border-color: var(--ag-border-gold-strong);
+  background: rgba(216, 179, 106, 0.25);
+  color: #fff6e0;
+}
+
+.ag-explore-root button:focus-visible,
+.ag-explore-root a:focus-visible,
+.ag-explore-root input:focus-visible,
+.ag-explore-root [tabindex]:focus-visible {
+  outline: 2px solid var(--ag-accent-gold);
+  outline-offset: 2px;
+}
+
+/* Custom Dark Gallery Scrollbars */
+.ag-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(216, 179, 106, 0.30) transparent;
+}
+
+.ag-scroll::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.ag-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.ag-scroll::-webkit-scrollbar-thumb {
+  background: rgba(216, 179, 106, 0.28);
+  border-radius: 999px;
+}
+
+.ag-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(216, 179, 106, 0.5);
+}
+
+.ag-scroll-hidden {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.ag-scroll-hidden::-webkit-scrollbar {
+  display: none;
+}
+
+/* 3D Globe Markers — Clean Pins + Hover-Reveal Cards */
+.art-marker-wrapper {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  overflow: visible;
+}
+
+.art-marker-wrapper.is-hovered {
+  z-index: 9000 !important;
+}
+
+.art-marker-pin {
+  position: relative;
+  border-radius: 50%;
+  overflow: hidden;
+  background: #141926;
+  border: 2px solid rgba(216, 179, 106, 0.85);
+  box-shadow: 0 3px 12px rgba(0, 0, 0, 0.48);
+  padding: 0;
+  cursor: pointer;
+  pointer-events: auto;
+  transform-origin: center;
+  transition: transform 0.22s var(--ag-ease-spring), border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.art-marker-pin--cluster {
+  border-color: rgba(236, 208, 146, 0.92);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.52), 0 0 0 2px rgba(216, 179, 106, 0.18);
+}
+
+.art-marker-pin:hover,
+.art-marker-pin:focus-visible,
+.art-marker-wrapper.is-hovered .art-marker-pin {
+  transform: scale(1.16);
+  border-color: #f3dba4;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.58), 0 0 0 4px rgba(216, 179, 106, 0.26);
+}
+
+.art-marker-pin--loading {
+  animation: artMarkerShimmer 1.35s ease-in-out infinite;
+}
+
+.art-marker-badge {
+  position: absolute;
+  right: -6px;
+  bottom: -4px;
+  min-width: 20px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: #141926;
+  border: 1px solid rgba(216, 179, 106, 0.78);
+  color: #f6e7c6;
+  font-family: var(--font-sans);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  line-height: 16px;
+  text-align: center;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.6);
+  pointer-events: none;
+  z-index: 6;
+}
+
+/* Hide browser-native search clear button when custom clear button is rendered */
+.ag-explore-root input[type='search']::-webkit-search-cancel-button {
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+@media (max-width: 900px) {
+  .ag-search-kbd,
+  .art-marker-card {
+    display: none !important;
+  }
+}
+
+.art-marker-card {
+  position: absolute;
+  left: calc(100% + 10px);
+  top: 50%;
+  transform: translateY(-50%) translateX(-4px) scale(0.96);
+  width: 176px;
+  max-width: 176px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: rgba(13, 17, 29, 0.92);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 1px solid rgba(216, 179, 106, 0.38);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.54);
+  color: var(--ag-ink-primary);
+  text-align: left;
+  font-family: var(--font-sans);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  z-index: 8;
+  transition: opacity 0.18s ease, transform 0.2s var(--ag-ease-spring), visibility 0.18s ease;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .art-marker-wrapper.is-hovered .art-marker-card,
+  .art-marker-wrapper:focus-within .art-marker-card {
+    opacity: 1;
+    visibility: visible;
+    pointer-events: auto;
+    transform: translateY(-50%) translateX(0) scale(1);
+  }
+}
+
+/* Desktop Floating Inspector & Mobile Bottom Sheet */
+.ag-inspector-desktop {
+  position: fixed;
+  top: 16px;
+  right: 16px;
+  bottom: 16px;
+  width: min(392px, calc(100vw - 32px));
+  z-index: 10040;
+  border-radius: 18px;
+  background: var(--ag-panel-bg);
+  backdrop-filter: blur(18px) saturate(135%);
+  -webkit-backdrop-filter: blur(18px) saturate(135%);
+  border: 1px solid var(--ag-border-subtle);
+  box-shadow: var(--ag-shadow-sheet);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  isolation: isolate;
+  animation: agSheetSlideInRight 0.28s var(--ag-ease-spring);
+}
+
+.ag-inspector-mobile {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 10040;
+  border-top-left-radius: 22px;
+  border-top-right-radius: 22px;
+  background: var(--ag-panel-bg);
+  backdrop-filter: blur(20px) saturate(140%);
+  -webkit-backdrop-filter: blur(20px) saturate(140%);
+  border-top: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 -16px 48px rgba(0, 0, 0, 0.64);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  isolation: isolate;
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+  animation: agSheetSlideUp 0.3s var(--ag-ease-spring);
+  will-change: height, transform;
+}
+
+/* Custom Toggle Switch */
+.ag-switch {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  width: 30px;
+  height: 17px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  transition: background-color 0.2s ease, border-color 0.2s ease;
+  flex-shrink: 0;
+}
+
+.ag-switch[data-checked='true'] {
+  background: rgba(216, 179, 106, 0.38);
+  border-color: rgba(216, 179, 106, 0.72);
+}
+
+.ag-switch-thumb {
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: #e9e2d6;
+  transform: translateX(2px);
+  transition: transform 0.2s var(--ag-ease-spring), background-color 0.2s ease;
+}
+
+.ag-switch[data-checked='true'] .ag-switch-thumb {
+  transform: translateX(15px);
+  background: #f6e1ad;
+}
+
+/* Keyframes */
 @keyframes panelImageSpin {
   to {
     transform: rotate(360deg);
+  }
+}
+
+@keyframes artMarkerShimmer {
+  0%, 100% {
+    filter: brightness(0.92);
+  }
+  50% {
+    filter: brightness(1.16);
+  }
+}
+
+@keyframes agSheetSlideInRight {
+  from {
+    opacity: 0;
+    transform: translateX(22px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes agSheetSlideUp {
+  from {
+    opacity: 0;
+    transform: translateY(36px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes agFadeUp {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 8px);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ag-inspector-desktop,
+  .ag-inspector-mobile,
+  .art-marker-pin,
+  .art-marker-card,
+  .ag-btn {
+    animation: none !important;
+    transition: none !important;
   }
 }

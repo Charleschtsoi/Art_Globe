@@ -1,25 +1,27 @@
-export function DataLoadingBanner({ t, phase, loaded, total, error }) {
+export function DataLoadingBanner({ t, phase, loaded, total, error, isMobileLayout = false }) {
   if (error) {
     return (
       <div
         role="alert"
+        className="ag-glass-strong"
         style={{
           position: 'fixed',
-          top: '50%',
+          top: isMobileLayout ? 132 : 76,
           left: '50%',
-          transform: 'translate(-50%, -50%)',
+          transform: 'translateX(-50%)',
           zIndex: 10050,
-          background: 'rgba(42, 28, 18, 0.95)',
-          border: '1px solid rgba(212, 100, 83, 0.5)',
-          borderRadius: 12,
-          padding: '16px 24px',
-          color: '#f5e6c8',
+          borderColor: 'rgba(229, 115, 115, 0.45)',
+          borderRadius: 14,
+          padding: '12px 18px',
+          color: 'var(--ag-ink-primary)',
           textAlign: 'center',
-          maxWidth: 320
+          maxWidth: 'min(340px, calc(100vw - 32px))'
         }}
       >
-        <p style={{ margin: 0, fontWeight: 700 }}>{t('loading.errorTitle')}</p>
-        <p style={{ margin: '8px 0 0', fontSize: 13, color: '#c4a882' }}>{t('loading.errorBody')}</p>
+        <p style={{ margin: 0, fontSize: 13, fontWeight: 600 }}>{t('loading.errorTitle')}</p>
+        <p style={{ margin: '4px 0 0', fontSize: 12, color: 'var(--ag-ink-secondary)' }}>
+          {t('loading.errorBody')}
+        </p>
       </div>
     )
   }
@@ -28,51 +30,70 @@ export function DataLoadingBanner({ t, phase, loaded, total, error }) {
 
   const title = phase === 'thumbs' ? t('loading.thumbsTitle') : t('loading.title')
   const progressKey = phase === 'thumbs' ? 'loading.thumbsProgress' : 'loading.progress'
+  const pct = total > 0 ? Math.min(100, (loaded / total) * 100) : 0
 
   return (
     <div
       role="status"
       aria-live="polite"
       data-testid={phase === 'thumbs' ? 'loading-banner-thumbs' : 'loading-banner-data'}
+      className="ag-glass"
       style={{
         position: 'fixed',
-        top: '50%',
+        top: isMobileLayout ? 136 : 74,
         left: '50%',
-        transform: 'translate(-50%, -50%)',
+        transform: 'translateX(-50%)',
         zIndex: 10050,
-        background: 'rgba(32, 22, 14, 0.92)',
-        border: '1px solid rgba(212, 168, 83, 0.4)',
-        borderRadius: 12,
-        padding: '20px 28px',
-        color: '#f5e6c8',
-        textAlign: 'center',
-        boxShadow: '0 12px 40px rgba(0,0,0,0.45)'
+        borderRadius: 999,
+        padding: '8px 16px',
+        color: 'var(--ag-ink-primary)',
+        display: 'flex',
+        alignItems: 'center',
+        gap: 12,
+        maxWidth: 'calc(100vw - 32px)',
+        pointerEvents: 'none'
       }}
     >
-      <p style={{ margin: 0, fontSize: 15, fontWeight: 700 }}>{title}</p>
-      <p style={{ margin: '10px 0 0', fontSize: 13, color: '#d4a882' }}>
-        {t(progressKey, { loaded: loaded.toLocaleString(), total: total.toLocaleString() })}
-      </p>
-      {total > 0 && (
-        <div
-          style={{
-            marginTop: 12,
-            height: 4,
-            borderRadius: 2,
-            background: 'rgba(212, 168, 83, 0.2)',
-            overflow: 'hidden'
-          }}
-        >
+      <span
+        aria-hidden="true"
+        style={{
+          width: 14,
+          height: 14,
+          borderRadius: '50%',
+          border: '2px solid rgba(216, 179, 106, 0.28)',
+          borderTopColor: 'var(--ag-accent-gold)',
+          animation: 'panelImageSpin 0.85s linear infinite',
+          flexShrink: 0
+        }}
+      />
+      <div style={{ minWidth: 0 }}>
+        <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, whiteSpace: 'nowrap' }}>
+          <span style={{ fontSize: 12, fontWeight: 600 }}>{title}</span>
+          <span style={{ fontSize: 11, color: 'var(--ag-ink-secondary)', fontVariantNumeric: 'tabular-nums' }}>
+            {t(progressKey, { loaded: loaded.toLocaleString(), total: total.toLocaleString() })}
+          </span>
+        </div>
+        {total > 0 && (
           <div
             style={{
-              height: '100%',
-              width: `${Math.min(100, (loaded / total) * 100)}%`,
-              background: '#d4a853',
-              transition: 'width 0.3s ease'
+              marginTop: 4,
+              height: 2,
+              borderRadius: 999,
+              background: 'rgba(216, 179, 106, 0.2)',
+              overflow: 'hidden'
             }}
-          />
-        </div>
-      )}
+          >
+            <div
+              style={{
+                height: '100%',
+                width: `${pct}%`,
+                background: 'var(--ag-accent-gold)',
+                transition: 'width 0.25s ease'
+              }}
+            />
+          </div>
+        )}
+      </div>
     </div>
   )
 }

@@ -40,20 +40,33 @@ export default function AboutPage() {
     { year: 'numeric', month: 'long', day: 'numeric' }
   )
 
+  const pipelineSteps = t('about.architectureDiagram')
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => line && line !== '↓')
+
   return (
-    <div className="min-h-dvh bg-[#faf8f5] text-stone-900">
-      <SiteNav t={t} locale={locale} setLocale={setLocale} variant="light" />
-      <main className="mx-auto max-w-3xl px-6 py-12">
+    <div
+      className="min-h-dvh text-[#f5f0e6]"
+      style={{
+        background:
+          'radial-gradient(ellipse 110% 70% at 50% 0%, #121b36 0%, #090d1c 42%, #060912 100%)'
+      }}
+    >
+      <SiteNav t={t} locale={locale} setLocale={setLocale} />
+      <main className="mx-auto max-w-4xl px-5 py-12 sm:px-6 md:py-16">
         <header className="mb-12">
-          <p className="text-sm font-medium uppercase tracking-[0.2em] text-amber-800">
+          <p className="text-xs font-semibold uppercase tracking-[0.22em] text-[#d8b36a]">
             {t('about.eyebrow')}
           </p>
-          <h1 className="mt-3 font-serif text-3xl text-stone-900 md:text-4xl">{t('about.title')}</h1>
-          <p className="mt-4 leading-relaxed text-stone-600">{t('about.intro')}</p>
+          <h1 className="ag-serif mt-3 text-3xl font-semibold text-[#f5f0e6] md:text-4xl">
+            {t('about.title')}
+          </h1>
+          <p className="mt-4 max-w-2xl leading-relaxed text-[#bdb5a8]">{t('about.intro')}</p>
           <div className="mt-6 flex flex-wrap gap-3">
             <Link
               to="/explore"
-              className="rounded-full bg-amber-900 px-5 py-2 text-sm font-medium text-amber-50 no-underline hover:bg-amber-950"
+              className="inline-flex h-10 items-center rounded-full bg-[#d8b36a] px-6 text-sm font-semibold text-[#0b0f1b] no-underline transition hover:bg-[#ecd092]"
             >
               {t('landing.ctaExplore')}
             </Link>
@@ -61,77 +74,107 @@ export default function AboutPage() {
               href={GITHUB_URL}
               target="_blank"
               rel="noopener noreferrer"
-              className="rounded-full border border-stone-300 px-5 py-2 text-sm text-stone-700 no-underline hover:border-amber-800"
+              className="inline-flex h-10 items-center rounded-full border border-white/15 bg-white/[0.04] px-6 text-sm font-medium text-[#f5f0e6] no-underline transition hover:border-[#d8b36a]/60 hover:bg-white/[0.08]"
             >
-              {t('nav.github')}
+              {t('nav.github')} ↗
             </a>
           </div>
         </header>
 
-        <section id="data" className="mb-12 rounded-2xl border border-stone-200 bg-white p-6">
-          <h2 className="font-serif text-xl text-stone-900">{t('about.dataTitle')}</h2>
-          <dl className="mt-4 grid gap-3 text-sm sm:grid-cols-2">
-            <div>
-              <dt className="text-stone-500">{t('landing.statArtworks')}</dt>
-              <dd className="font-medium text-stone-900">{siteStats.totalArtworks.toLocaleString()}</dd>
+        <section id="data" className="mb-12 rounded-2xl border border-white/10 bg-[#0d111d]/85 p-6">
+          <h2 className="ag-serif text-xl font-semibold text-[#f5f0e6]">{t('about.dataTitle')}</h2>
+          <dl className="mt-5 grid gap-4 text-sm sm:grid-cols-2 md:grid-cols-4">
+            <div className="rounded-xl border border-white/8 bg-white/[0.03] p-3.5">
+              <dt className="text-xs text-[#8c857a]">{t('landing.statArtworks')}</dt>
+              <dd className="ag-serif mt-1 text-xl font-semibold text-[#ecd092]">
+                {siteStats.totalArtworks.toLocaleString()}
+              </dd>
             </div>
-            <div>
-              <dt className="text-stone-500">{t('landing.statChunks')}</dt>
-              <dd className="font-medium text-stone-900">{siteStats.totalChunks}</dd>
+            <div className="rounded-xl border border-white/8 bg-white/[0.03] p-3.5">
+              <dt className="text-xs text-[#8c857a]">{t('landing.statChunks')}</dt>
+              <dd className="ag-serif mt-1 text-xl font-semibold text-[#ecd092]">
+                {siteStats.totalChunks}
+              </dd>
             </div>
-            <div>
-              <dt className="text-stone-500">{t('about.lastPipeline')}</dt>
-              <dd className="font-medium text-stone-900">{generatedDate}</dd>
+            <div className="rounded-xl border border-white/8 bg-white/[0.03] p-3.5">
+              <dt className="text-xs text-[#8c857a]">{t('about.lastPipeline')}</dt>
+              <dd className="mt-1 font-medium text-[#f5f0e6]">{generatedDate}</dd>
             </div>
-            <div>
-              <dt className="text-stone-500">{t('about.liveDemo')}</dt>
-              <dd>
-                <a href={LIVE_URL} className="text-amber-800 hover:underline">
+            <div className="rounded-xl border border-white/8 bg-white/[0.03] p-3.5">
+              <dt className="text-xs text-[#8c857a]">{t('about.liveDemo')}</dt>
+              <dd className="mt-1">
+                <a
+                  href={LIVE_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="font-medium text-[#d8b36a] no-underline hover:underline"
+                >
                   {LIVE_URL.replace('https://', '')}
                 </a>
               </dd>
             </div>
           </dl>
-          <p className="mt-4 text-sm text-stone-600">{t('about.dataSources')}</p>
-          <ul className="mt-2 list-disc pl-5 text-sm text-stone-600">
+          <p className="mt-5 text-xs font-semibold uppercase tracking-wider text-[#8c857a]">
+            {t('about.dataSources')}
+          </p>
+          <div className="mt-2.5 flex flex-wrap gap-2">
             {siteStats.dataSources.map((src) => (
-              <li key={src}>{src}</li>
+              <span
+                key={src}
+                className="rounded-full border border-white/10 bg-white/[0.04] px-3 py-1 text-xs text-[#d6cfc3]"
+              >
+                {src}
+              </span>
             ))}
-          </ul>
-        </section>
-
-        <section className="mb-12">
-          <h2 className="font-serif text-xl text-stone-900">{t('about.architectureTitle')}</h2>
-          <div className="mt-4 overflow-x-auto rounded-xl border border-stone-200 bg-stone-50 p-4 font-mono text-xs leading-relaxed text-stone-700">
-            <pre className="m-0 whitespace-pre">{t('about.architectureDiagram')}</pre>
           </div>
         </section>
 
+        <section className="mb-12">
+          <h2 className="ag-serif text-xl font-semibold text-[#f5f0e6]">{t('about.architectureTitle')}</h2>
+          <ol className="mt-4 grid list-none gap-3 p-0 sm:grid-cols-2 lg:grid-cols-3">
+            {pipelineSteps.map((step, idx) => (
+              <li
+                key={step}
+                className="rounded-xl border border-white/10 bg-[#0d111d]/80 p-4"
+              >
+                <span className="font-mono text-[11px] font-semibold text-[#d8b36a]">
+                  0{idx + 1}
+                </span>
+                <p className="mt-1.5 mb-0 text-sm font-medium leading-snug text-[#f5f0e6]">
+                  {step}
+                </p>
+              </li>
+            ))}
+          </ol>
+        </section>
+
         <section id="skills" className="mb-12">
-          <h2 className="font-serif text-xl text-stone-900">{t('about.skillsTitle')}</h2>
-          <div className="mt-6 space-y-4">
+          <h2 className="ag-serif text-xl font-semibold text-[#f5f0e6]">{t('about.skillsTitle')}</h2>
+          <div className="mt-5 grid gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
             {SKILLS.map(({ areaKey, evidenceKey }) => (
               <article
                 key={areaKey}
-                className="rounded-xl border border-stone-200 bg-white p-4"
+                className="rounded-xl border border-white/10 bg-white/[0.03] p-4"
               >
-                <h3 className="font-medium text-amber-900">{t(areaKey)}</h3>
-                <p className="mt-1 text-sm text-stone-600">{t(evidenceKey)}</p>
+                <h3 className="m-0 text-sm font-semibold text-[#ecd092]">{t(areaKey)}</h3>
+                <p className="mt-1.5 mb-0 text-xs leading-relaxed text-[#bdb5a8]">
+                  {t(evidenceKey)}
+                </p>
               </article>
             ))}
           </div>
         </section>
 
-        <section className="mb-12">
-          <h2 className="font-serif text-xl text-stone-900">{t('about.challengesTitle')}</h2>
-          <ul className="mt-4 list-disc space-y-2 pl-5 text-stone-600">
+        <section className="mb-6">
+          <h2 className="ag-serif text-xl font-semibold text-[#f5f0e6]">{t('about.challengesTitle')}</h2>
+          <ul className="mt-4 space-y-2.5 pl-5 text-sm leading-relaxed text-[#bdb5a8]">
             {CHALLENGES.map((key) => (
               <li key={key}>{t(key)}</li>
             ))}
           </ul>
         </section>
       </main>
-      <SiteFooter t={t} variant="light" />
+      <SiteFooter t={t} />
     </div>
   )
 }

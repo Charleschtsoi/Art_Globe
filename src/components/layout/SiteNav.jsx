@@ -1,72 +1,72 @@
 import { Link, useLocation } from 'react-router-dom'
 import { GITHUB_URL } from '../../data/siteStats'
 
-export function SiteNav({ t, locale, setLocale, variant = 'dark' }) {
+export function SiteNav({ t, locale, setLocale }) {
   const location = useLocation()
-  const isDark = variant === 'dark'
 
   const linkClass = (path) => {
     const active = location.pathname === path
-    return isDark
-      ? `text-sm no-underline ${active ? 'text-amber-400 font-medium' : 'text-amber-100/80 hover:text-amber-300'}`
-      : `text-sm no-underline ${active ? 'text-amber-800 font-medium' : 'text-stone-600 hover:text-amber-800'}`
+    return `text-sm font-medium no-underline transition-colors ${
+      active ? 'text-[#ecd092]' : 'text-[#bdb5a8] hover:text-[#f5f0e6]'
+    }`
   }
 
   return (
-    <header
-      className={
-        isDark
-          ? 'flex flex-wrap items-center justify-between gap-3 border-b border-amber-900/30 bg-[rgba(18,12,8,0.85)] px-4 py-3 backdrop-blur-sm'
-          : 'flex flex-wrap items-center justify-between gap-3 border-b border-stone-200 bg-[#faf8f5]/95 px-4 py-3 backdrop-blur-sm'
-      }
-    >
-      <Link
-        to="/"
-        className={
-          isDark
-            ? 'font-serif text-lg text-amber-100 no-underline hover:text-amber-300'
-            : 'font-serif text-lg text-stone-900 no-underline hover:text-amber-800'
-        }
-      >
-        Art Globe
-      </Link>
-      <nav className="flex flex-wrap items-center gap-4">
-        <Link to="/explore" className={linkClass('/explore')}>
-          {t('nav.explore')}
+    <header className="sticky top-0 z-40 border-b border-white/10 bg-[#080b14]/85 backdrop-blur-md">
+      <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-5 py-3.5 sm:px-6">
+        <Link
+          to="/"
+          className="ag-serif text-lg font-bold tracking-tight text-[#ecd092] no-underline transition-colors hover:text-[#fff3d4]"
+        >
+          Art Globe
         </Link>
-        <Link to="/about" className={linkClass('/about')}>
-          {t('nav.about')}
-        </Link>
-        <a href={GITHUB_URL} target="_blank" rel="noopener noreferrer" className={linkClass('')}>
-          {t('nav.github')}
-        </a>
-        <div className="flex items-center gap-1.5">
-          <button
-            type="button"
-            onClick={() => setLocale('en')}
-            aria-pressed={locale === 'en'}
-            className={`rounded-md px-2 py-1 text-xs ${
-              locale === 'en'
-                ? 'border border-amber-500 bg-amber-900/30 text-amber-100'
-                : 'border border-transparent text-amber-100/60 hover:text-amber-200'
-            }`}
+
+        <nav className="flex flex-wrap items-center gap-5">
+          <Link to="/explore" className={linkClass('/explore')}>
+            {t('nav.explore')}
+          </Link>
+          <Link to="/about" className={linkClass('/about')}>
+            {t('nav.about')}
+          </Link>
+          <a
+            href={GITHUB_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-sm font-medium text-[#bdb5a8] no-underline transition-colors hover:text-[#f5f0e6]"
           >
-            EN
-          </button>
-          <button
-            type="button"
-            onClick={() => setLocale('zhHant')}
-            aria-pressed={locale === 'zhHant'}
-            className={`rounded-md px-2 py-1 text-xs ${
-              locale === 'zhHant'
-                ? 'border border-amber-500 bg-amber-900/30 text-amber-100'
-                : 'border border-transparent text-amber-100/60 hover:text-amber-200'
-            }`}
-          >
-            繁
-          </button>
-        </div>
-      </nav>
+            {t('nav.github')}
+          </a>
+
+          <div className="inline-flex items-center rounded-lg border border-white/10 bg-white/[0.04] p-0.5">
+            <button
+              type="button"
+              onClick={() => setLocale('en')}
+              aria-pressed={locale === 'en'}
+              aria-label={t('lang.en')}
+              className={`cursor-pointer rounded-md px-2.5 py-1 text-xs font-semibold transition ${
+                locale === 'en'
+                  ? 'bg-[#d8b36a] text-[#0c101b]'
+                  : 'text-[#bdb5a8] hover:text-[#f5f0e6]'
+              }`}
+            >
+              EN
+            </button>
+            <button
+              type="button"
+              onClick={() => setLocale('zhHant')}
+              aria-pressed={locale === 'zhHant'}
+              aria-label={t('lang.zhHant')}
+              className={`cursor-pointer rounded-md px-2.5 py-1 text-xs font-semibold transition ${
+                locale === 'zhHant'
+                  ? 'bg-[#d8b36a] text-[#0c101b]'
+                  : 'text-[#bdb5a8] hover:text-[#f5f0e6]'
+              }`}
+            >
+              繁
+            </button>
+          </div>
+        </nav>
+      </div>
     </header>
   )
 }

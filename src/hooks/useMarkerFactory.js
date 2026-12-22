@@ -13,6 +13,23 @@ function escapeHtml(s) {
     .replace(/"/g, '&quot;')
 }
 
+function formatClusterCount(count) {
+  const n = Number(count) || 0
+  if (n >= 1000) {
+    const k = n / 1000
+    return k >= 10 ? `${Math.round(k)}k` : `${k.toFixed(1).replace(/\.0$/, '')}k`
+  }
+  return String(n)
+}
+
+function resolvePinSize(art, markerZoomBand) {
+  const base = markerZoomBand === 'far' ? 28 : markerZoomBand === 'mid' ? 34 : 40
+  if (!art?.isCluster) return base
+  const count = Number(art.clusterCount) || 2
+  const boost = Math.min(12, Math.round(Math.log10(Math.max(2, count)) * 4))
+  return base + boost
+}
+
 function tryLoadThumbCandidates(candidates, image, pin, trackMarkerTelemetry) {
   let index = 0
 
@@ -69,20 +86,15 @@ export function useMarkerFactory({
       const cardArtist = art.displayArtist ?? art.artist
       const cardMuseum = art.displayMuseumName ?? art.museumName ?? ''
       const cityName = art.isCluster ? '' : (art.displayCity ?? art.current_location?.city ?? '')
-      const cardTitle = art.isCluster ? artworkTitle : (cityName || artworkTitle)
-      const size = markerZoomBand === 'far' ? 26 : markerZoomBand === 'mid' ? 34 : 40
+      const cardTitle = art.isCluster ? artworkTitle : (artworkTitle || cityName)
+      const size = resolvePinSize(art, markerZoomBand)
+
       const wrapper = document.createElement('div')
+      wrapper.className = 'art-marker-wrapper'
       wrapper.dataset.artId = String(art.id ?? '')
       wrapper.dataset.isCluster = art.isCluster ? 'true' : 'false'
       wrapper.style.width = `${size}px`
       wrapper.style.height = `${size}px`
-      wrapper.style.overflow = 'visible'
-      wrapper.style.position = 'relative'
-      wrapper.style.display = 'flex'
-      wrapper.style.alignItems = 'flex-start'
-      wrapper.style.justifyContent = 'flex-start'
-      wrapper.style.pointerEvents = 'none'
-      wrapper.style.transform = 'translate(0px, 0px)'
 
       const pin = document.createElement('button')
       pin.type = 'button'
@@ -94,20 +106,9 @@ export function useMarkerFactory({
       )
       pin.style.width = `${size}px`
       pin.style.height = `${size}px`
-      pin.style.borderRadius = '50%'
-      pin.style.overflow = 'hidden'
-      pin.style.background = '#f5e6c8'
-      pin.style.border = '2px solid rgba(212, 168, 83, 0.85)'
-      pin.style.boxShadow = '0 2px 9px rgba(0, 0, 0, 0.33)'
-      pin.style.transition = 'transform 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease'
-      pin.style.padding = '0'
-      pin.style.cursor = 'pointer'
-      pin.style.pointerEvents = 'auto'
-      pin.style.position = 'absolute'
-      pin.style.top = '0px'
-      pin.style.left = '0px'
-      pin.style.zIndex = '5'
-      pin.className = art.isCluster ? 'art-marker-pin art-marker-pin--cluster' : 'art-marker-pin art-marker-pin--artwork'
+      pin.className = art.isCluster
+        ? 'art-marker-pin art-marker-pin--cluster'
+        : 'art-marker-pin art-marker-pin--artwork'
 
       const image = document.createElement('img')
       const candidates = resolveMarkerThumbCandidates(art)
@@ -134,70 +135,55 @@ export function useMarkerFactory({
       image.style.width = '100%'
       image.style.height = '100%'
       image.style.objectFit = 'cover'
-      image.style.opacity = '1'
+      image.style.display = 'block'
       pin.appendChild(image)
       wrapper.appendChild(pin)
 
-      const miniCard = document.createElement('button')
-      miniCard.type = 'button'
-      miniCard.style.position = 'absolute'
-      miniCard.style.left = `${size + 16}px`
-      miniCard.style.top = `${size / 2}px`
-      miniCard.style.transform = 'translateY(-50%)'
-      miniCard.style.width = '132px'
-      miniCard.style.maxWidth = '132px'
-      miniCard.style.backgroundColor = 'rgba(42, 28, 18, 0.55)'
-      miniCard.style.border = '1px solid rgba(212, 168, 83, 0.28)'
-      miniCard.style.opacity = '0.80'
-      miniCard.style.borderRadius = '8px'
-      miniCard.style.padding = '6px 7px'
-      miniCard.style.color = '#f5e6c8'
-      miniCard.style.textAlign = 'left'
-      miniCard.style.pointerEvents = 'auto'
-      miniCard.style.cursor = 'pointer'
-      miniCard.style.zIndex = '4'
-      miniCard.style.boxShadow = '0 4px 10px rgba(0,0,0,0.18)'
-      miniCard.style.transition =
-        'opacity 0.2s ease, background-color 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease'
-      miniCard.innerHTML = `<span style="display:block;font-size:11px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(cardTitle)}</span>
-<span style="display:block;font-size:10px;color:#c4a882;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(cardArtist)}</span>
-<span style="display:block;font-size:10px;color:#d4a853;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(cardMuseum)}</span>`
-      miniCard.setAttribute(
+      if (art.isCluster && (art.clusterCount ?? 0) > 1) {
+        const badge = document.createElement('span')
+        badge.className = 'art-marker-badge'
+        badge.setAttribute('aria-hidden', 'true')
+        badge.textContent = formatClusterCount(art.clusterCount)
+        wrapper.appendChild(badge)
+      }
+
+      const hoverCard = document.createElement('button')
+      hoverCard.type = 'button'
+      hoverCard.tabIndex = -1
+      hoverCard.className = 'art-marker-card'
+      const subtitleLine = art.isCluster ? cardArtist : [cardArtist, cityName].filter(Boolean).join(' · ')
+      hoverCard.innerHTML = `<span style="display:block;font-size:12px;font-weight:600;line-height:1.3;color:#f5f0e6;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(cardTitle)}</span>
+<span style="display:block;margin-top:2px;font-size:11px;color:#bdb5a8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(subtitleLine)}</span>
+${cardMuseum ? `<span style="display:block;margin-top:2px;font-size:11px;color:#d8b36a;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(cardMuseum)}</span>` : ''}`
+      hoverCard.setAttribute(
         'aria-label',
         art.isCluster
           ? t('marker.openClusterAria', { count: art.clusterCount ?? 0 })
           : t('marker.openArtwork', { title: artworkTitle })
       )
-      wrapper.appendChild(miniCard)
+      wrapper.appendChild(hoverCard)
 
       const onHoverIn = () => {
-        pin.style.transform = 'scale(1.12)'
-        pin.style.borderColor = '#d4a853'
-        pin.style.boxShadow = '0 0 14px 4px rgba(212, 168, 83, 0.45)'
-        miniCard.style.backgroundColor = 'rgba(42, 28, 18, 0.92)'
-        miniCard.style.border = '1px solid rgba(212, 168, 83, 0.4)'
-        miniCard.style.opacity = '1'
-        miniCard.style.boxShadow = '0 4px 10px rgba(0,0,0,0.28)'
+        wrapper.classList.add('is-hovered')
       }
       const onHoverOut = () => {
-        pin.style.transform = 'scale(1)'
-        pin.style.borderColor = 'rgba(212, 168, 83, 0.85)'
-        pin.style.boxShadow = ''
-        miniCard.style.backgroundColor = 'rgba(42, 28, 18, 0.55)'
-        miniCard.style.border = '1px solid rgba(212, 168, 83, 0.28)'
-        miniCard.style.opacity = '0.80'
-        miniCard.style.boxShadow = '0 4px 10px rgba(0,0,0,0.18)'
+        wrapper.classList.remove('is-hovered')
       }
       const triggerOpen = (event) => {
         event.stopPropagation()
+        wrapper.classList.remove('is-hovered')
+        pin.blur()
         handlePointClick(art)
       }
+
       pin.addEventListener('mouseenter', onHoverIn)
       pin.addEventListener('mouseleave', onHoverOut)
-      miniCard.addEventListener('mouseenter', onHoverIn)
-      miniCard.addEventListener('mouseleave', onHoverOut)
+      pin.addEventListener('focus', onHoverIn)
+      pin.addEventListener('blur', onHoverOut)
+      hoverCard.addEventListener('mouseenter', onHoverIn)
+      hoverCard.addEventListener('mouseleave', onHoverOut)
       pin.addEventListener('click', triggerOpen)
-      miniCard.addEventListener('click', triggerOpen)
+      hoverCard.addEventListener('click', triggerOpen)
       return wrapper
     },
     [handlePointClick, markerZoomBand, thumbnailEpoch, trackMarkerTelemetry, t]

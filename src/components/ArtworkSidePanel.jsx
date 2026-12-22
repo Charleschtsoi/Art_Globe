@@ -1,32 +1,21 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import LazyArtworkImage from './LazyArtworkImage.jsx'
+import artPlaceholder from '../assets/art-placeholder.svg'
+import { resolveArtworkImageUrl } from '../lib/imageResolver.js'
+import { resolveValidatedPeriod, scoreArtworkDisplayQuality } from '../lib/artworkQuality.js'
+import ZoomableArtworkStage from './ZoomableArtworkStage.jsx'
 
-const panelStyle = {
-  position: 'fixed',
-  top: 0,
-  right: 0,
-  width: 'clamp(280px, 28vw, 360px)',
-  maxWidth: '92vw',
-  height: '100dvh',
-  zIndex: 10040,
-  background: 'rgba(32, 22, 14, 0.97)',
-  borderLeft: '1px solid rgba(212, 168, 83, 0.25)',
-  boxShadow: '0 0 40px rgba(20, 10, 5, 0.55)',
-  display: 'grid',
-  gridTemplateRows: 'auto 1fr',
-  overflow: 'hidden',
-  minHeight: 0,
-  isolation: 'isolate'
+const MOBILE_PEEK_RATIO = 0.54
+const MOBILE_FULL_RATIO = 0.92
+const MOBILE_DISMISS_RATIO = 0.28
+
+function getThumbUrl(art) {
+  const url = resolveArtworkImageUrl(art, { size: 'thumb' })
+  if (!url || url.startsWith('/artworks/')) return ''
+  return url
 }
 
-const headerBarStyle = {
-  display: 'flex',
-  alignItems: 'center',
-  justifyContent: 'space-between',
-  padding: '14px 16px',
-  flexShrink: 0,
-  position: 'relative',
-  zIndex: 1
+function rankArtworkCard(art) {
+  return scoreArtworkDisplayQuality(art, Boolean(getThumbUrl(art)))
 }
 
 export default function ArtworkSidePanel({
@@ -39,107 +28,68 @@ export default function ArtworkSidePanel({
   locationIndex = 0,
   onNavigateLocation,
   presentModeOpen = false,
+  isMobileLayout = false,
   t
 }) {
-  const showLocationNav = locationQueue.length > 1
+  const panelRef = useRef(null)
+  const sheetDragRef = useRef({ active: false, startY: 0, startHeightPx: 0, pointerId: null })
+  const [sheetDetent, setSheetDetent] = useState('peek')
+  const [dragHeightPx, setDragHeightPx] = useState(null)
+  const [selectedId, setSelectedId] = useState(null)
+  const [query, setQuery] = useState('')
+  const [clusterQuery, setClusterQuery] = useState('')
+  const [visibleGridCount, setVisibleGridCount] = useState(60)
+
+  const isClusterPicker = Boolean(item?.isClusterPicker && Array.isArray(item?.clusterArtworks))
+  const isMuseumStack = Boolean(item?.isMuseumStack && Array.isArray(item?.artworks))
+
+  const showLocationNav = !isClusterPicker && locationQueue.length > 1
   const canGoPrev = showLocationNav && locationIndex > 0
   const canGoNext = showLocationNav && locationIndex < locationQueue.length - 1
 
-  const locationNavBar = showLocationNav ? (
-    <div
-      data-testid="panel-location-nav"
-      style={{
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-        gap: 8,
-        padding: '0 16px 10px 16px',
-        flexShrink: 0
-      }}
-    >
-      <button
-        type="button"
-        disabled={!canGoPrev}
-        onClick={() => canGoPrev && onNavigateLocation?.(-1)}
-        aria-label={t('panel.prevAria')}
-        data-testid="panel-location-prev"
-        style={{
-          border: '1px solid rgba(212, 168, 83, 0.35)',
-          background: 'rgba(42, 28, 18, 0.9)',
-          color: canGoPrev ? '#f5e6c8' : '#6a5848',
-          borderRadius: 8,
-          padding: '6px 10px',
-          cursor: canGoPrev ? 'pointer' : 'default',
-          opacity: canGoPrev ? 1 : 0.55
-        }}
-      >
-        {t('panel.prev')}
-      </button>
-      <span style={{ fontSize: 12, color: '#d4a853', textAlign: 'center', flex: 1 }}>
-        {t('panel.locationProgress', { index: locationIndex + 1, total: locationQueue.length })}
-      </span>
-      <button
-        type="button"
-        disabled={!canGoNext}
-        onClick={() => canGoNext && onNavigateLocation?.(1)}
-        aria-label={t('panel.nextAria')}
-        data-testid="panel-location-next"
-        style={{
-          border: '1px solid rgba(212, 168, 83, 0.35)',
-          background: 'rgba(42, 28, 18, 0.9)',
-          color: canGoNext ? '#f5e6c8' : '#6a5848',
-          borderRadius: 8,
-          padding: '6px 10px',
-          cursor: canGoNext ? 'pointer' : 'default',
-          opacity: canGoNext ? 1 : 0.55
-        }}
-      >
-        {t('panel.next')}
-      </button>
-    </div>
-  ) : null
-
-  const panelRef = useRef(null)
-  const [scale, setScale] = useState(1)
-  const [selectedId, setSelectedId] = useState(null)
-  const [imageEnabled, setImageEnabled] = useState(false)
-  const [imageLoadState, setImageLoadState] = useState('idle')
-  const [query, setQuery] = useState('')
-  const [clusterQuery, setClusterQuery] = useState('')
-  const isClusterPicker = Boolean(item?.isClusterPicker && Array.isArray(item?.clusterArtworks))
-  const isMuseumStack = Boolean(item?.isMuseumStack && Array.isArray(item?.artworks))
   const filteredMuseumArtworks = useMemo(() => {
     if (!isMuseumStack) return []
     const q = query.trim().toLowerCase()
-    if (!q) return item.artworks
-    return item.artworks.filter((art) => {
-      const title = String(art?.displayTitle ?? art?.title ?? '').toLowerCase()
-      const artist = String(art?.displayArtist ?? art?.artist ?? '').toLowerCase()
-      return title.includes(q) || artist.includes(q)
-    })
+    const base = !q
+      ? item.artworks
+      : item.artworks.filter((art) => {
+          const title = String(art?.displayTitle ?? art?.title ?? '').toLowerCase()
+          const artist = String(art?.displayArtist ?? art?.artist ?? '').toLowerCase()
+          return title.includes(q) || artist.includes(q)
+        })
+    return [...base].sort((a, b) => rankArtworkCard(b) - rankArtworkCard(a))
   }, [isMuseumStack, item, query])
+
   const filteredClusterArtworks = useMemo(() => {
     if (!isClusterPicker) return []
     const q = clusterQuery.trim().toLowerCase()
     const list = item.clusterArtworks
-    if (!q) return list
-    return list.filter((art) => {
-      const title = String(art?.displayTitle ?? art?.title ?? '').toLowerCase()
-      const artist = String(art?.displayArtist ?? art?.artist ?? '').toLowerCase()
-      const museum = String(
-        art?.displayMuseumName ?? art?.museumName ?? art?.current_location?.museum ?? ''
-      ).toLowerCase()
-      return title.includes(q) || artist.includes(q) || museum.includes(q)
-    })
+    const base = !q
+      ? list
+      : list.filter((art) => {
+          const title = String(art?.displayTitle ?? art?.title ?? '').toLowerCase()
+          const artist = String(art?.displayArtist ?? art?.artist ?? '').toLowerCase()
+          const museum = String(
+            art?.displayMuseumName ?? art?.museumName ?? art?.current_location?.museum ?? ''
+          ).toLowerCase()
+          return title.includes(q) || artist.includes(q) || museum.includes(q)
+        })
+    return [...base].sort((a, b) => rankArtworkCard(b) - rankArtworkCard(a))
   }, [isClusterPicker, item, clusterQuery])
+
   const selectedArtwork = useMemo(() => {
     if (isClusterPicker) return null
     if (!isMuseumStack) return item
     if (!selectedId) return null
     return filteredMuseumArtworks.find((art) => String(art.id) === String(selectedId)) ?? null
   }, [filteredMuseumArtworks, isClusterPicker, isMuseumStack, item, selectedId])
+
+  const imageEnabled = Boolean(dataReady && selectedArtwork && !isClusterPicker)
+
   const itemKey = String(
-    item?.isClusterPicker ? `cluster-${item.clusterId ?? item.clusterCount}` : item?.artwork_id ?? item?.id ?? 'x'
+    item?.isClusterPicker
+      ? `cluster-${item.clusterId ?? item.clusterCount}`
+      : item?.artwork_id ?? item?.id ?? 'x'
   )
   const titleId = useMemo(() => `side-panel-title-${itemKey}`, [itemKey])
   const descId = useMemo(() => `side-panel-desc-${itemKey}`, [itemKey])
@@ -153,7 +103,12 @@ export default function ArtworkSidePanel({
         onClose()
         return
       }
+      const target = event.target
+      const isTyping =
+        target instanceof HTMLElement &&
+        (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')
       if (
+        !isTyping &&
         (event.key === 'p' || event.key === 'P') &&
         selectedArtwork &&
         onPresent &&
@@ -163,7 +118,7 @@ export default function ArtworkSidePanel({
         onPresent(selectedArtwork)
         return
       }
-      if (!presentModeOpen && showLocationNav && onNavigateLocation) {
+      if (!isTyping && !presentModeOpen && showLocationNav && onNavigateLocation) {
         if (event.key === 'ArrowLeft' && canGoPrev) {
           event.preventDefault()
           onNavigateLocation(-1)
@@ -175,22 +130,341 @@ export default function ArtworkSidePanel({
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [item, onClose, onPresent, selectedArtwork, isClusterPicker, presentModeOpen, showLocationNav, onNavigateLocation, canGoPrev, canGoNext])
-
-  useEffect(() => {
-    setScale(1)
-    setSelectedId(null)
-    setImageLoadState('idle')
-    const canLoadImage = dataReady && !item?.isMuseumStack && !item?.isClusterPicker
-    setImageEnabled(canLoadImage)
-  }, [itemKey, item?.isClusterPicker, item?.isMuseumStack, dataReady])
-
-  useEffect(() => {
-    setImageLoadState('idle')
-    if (selectedArtwork && dataReady) setImageEnabled(true)
-  }, [selectedArtwork?.id, dataReady, selectedArtwork])
+  }, [
+    item,
+    onClose,
+    onPresent,
+    selectedArtwork,
+    isClusterPicker,
+    presentModeOpen,
+    showLocationNav,
+    onNavigateLocation,
+    canGoPrev,
+    canGoNext
+  ])
 
   if (!item) return null
+
+  const onHandlePointerDown = (e) => {
+    if (!isMobileLayout || !panelRef.current) return
+    e.currentTarget.setPointerCapture?.(e.pointerId)
+    const rect = panelRef.current.getBoundingClientRect()
+    sheetDragRef.current = {
+      active: true,
+      startY: e.clientY,
+      startHeightPx: rect.height,
+      pointerId: e.pointerId
+    }
+    setDragHeightPx(rect.height)
+  }
+
+  const onHandlePointerMove = (e) => {
+    if (!sheetDragRef.current.active) return
+    const dy = sheetDragRef.current.startY - e.clientY
+    const vh = window.innerHeight || 800
+    const next = Math.max(vh * 0.16, Math.min(vh * 0.95, sheetDragRef.current.startHeightPx + dy))
+    setDragHeightPx(next)
+  }
+
+  const onHandlePointerUp = (e) => {
+    if (!sheetDragRef.current.active) return
+    sheetDragRef.current.active = false
+    if (sheetDragRef.current.pointerId != null) {
+      e.currentTarget.releasePointerCapture?.(sheetDragRef.current.pointerId)
+    }
+    const vh = window.innerHeight || 800
+    const moved = Math.abs(e.clientY - sheetDragRef.current.startY)
+    if (moved < 6) {
+      setDragHeightPx(null)
+      setSheetDetent((prev) => (prev === 'full' ? 'peek' : 'full'))
+      return
+    }
+    const finalHeight = dragHeightPx ?? sheetDragRef.current.startHeightPx
+    const ratio = finalHeight / vh
+    setDragHeightPx(null)
+    if (ratio < MOBILE_DISMISS_RATIO) {
+      onClose?.()
+    } else if (ratio > (MOBILE_PEEK_RATIO + MOBILE_FULL_RATIO) / 2) {
+      setSheetDetent('full')
+    } else {
+      setSheetDetent('peek')
+    }
+  }
+
+  const sheetStyle = isMobileLayout
+    ? {
+        height:
+          dragHeightPx != null
+            ? `${Math.round(dragHeightPx)}px`
+            : sheetDetent === 'full'
+              ? `${Math.round(MOBILE_FULL_RATIO * 100)}dvh`
+              : `${Math.round(MOBILE_PEEK_RATIO * 100)}dvh`,
+        transition: dragHeightPx != null ? 'none' : 'height 0.28s var(--ag-ease-spring)'
+      }
+    : undefined
+
+  const mobileGrabHandle = isMobileLayout ? (
+    <div
+      role="button"
+      tabIndex={0}
+      aria-label={t('panel.sheetResizeAria')}
+      onPointerDown={onHandlePointerDown}
+      onPointerMove={onHandlePointerMove}
+      onPointerUp={onHandlePointerUp}
+      onPointerCancel={onHandlePointerUp}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault()
+          setSheetDetent((prev) => (prev === 'full' ? 'peek' : 'full'))
+        }
+      }}
+      style={{
+        display: 'flex',
+        justifyContent: 'center',
+        alignItems: 'center',
+        padding: '10px 0 6px',
+        touchAction: 'none',
+        cursor: 'ns-resize',
+        flexShrink: 0
+      }}
+    >
+      <span
+        aria-hidden="true"
+        style={{
+          width: 40,
+          height: 4,
+          borderRadius: 999,
+          background: 'rgba(255, 255, 255, 0.28)'
+        }}
+      />
+    </div>
+  ) : null
+
+  const headerBar = (titleText, extraActions = null) => (
+    <div
+      style={{
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        gap: 10,
+        padding: isMobileLayout ? '4px 16px 12px' : '16px 18px 12px',
+        borderBottom: '1px solid rgba(255, 255, 255, 0.08)',
+        flexShrink: 0
+      }}
+    >
+      <h2
+        id={titleId}
+        className="ag-serif"
+        style={{
+          margin: 0,
+          fontSize: 18,
+          fontWeight: 600,
+          lineHeight: 1.25,
+          color: 'var(--ag-ink-primary)',
+          minWidth: 0,
+          overflow: 'hidden',
+          textOverflow: 'ellipsis',
+          whiteSpace: 'nowrap'
+        }}
+      >
+        {titleText}
+      </h2>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+        {extraActions}
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label={t('panel.closeAria')}
+          className="ag-btn"
+          style={{ height: 32, padding: '0 11px', fontSize: 12 }}
+        >
+          {t('panel.close')}
+        </button>
+      </div>
+    </div>
+  )
+
+  const renderArtworkCardGrid = (list, onPick, ariaLabel) => {
+    const shownList = list.slice(0, visibleGridCount)
+    const remaining = Math.max(0, list.length - shownList.length)
+    return (
+      <div
+        role="listbox"
+        aria-label={ariaLabel}
+        className="ag-scroll"
+        style={{
+          display: 'grid',
+          gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
+          gridAutoRows: 'max-content',
+          gap: 10,
+          overflowY: 'auto',
+          paddingRight: 2,
+          alignContent: 'start',
+          minHeight: 0,
+          flex: 1,
+          WebkitOverflowScrolling: 'touch'
+        }}
+      >
+        {shownList.map((art) => {
+          const title = art.displayTitle ?? art.title ?? t('unknown.title')
+          const artist = art.displayArtist ?? art.artist ?? ''
+          const museum = art.displayMuseumName ?? art.museumName ?? art.current_location?.museum ?? ''
+          const thumb = getThumbUrl(art)
+          const isActive = selectedArtwork && String(art.id) === String(selectedArtwork.id)
+          return (
+            <button
+              key={String(art.id)}
+              type="button"
+              role="option"
+              aria-selected={Boolean(isActive)}
+              onClick={() => onPick(art)}
+              aria-label={t('panel.openArtworkAria', { title, artist })}
+              style={{
+                display: 'flex',
+                flexDirection: 'column',
+                alignItems: 'stretch',
+                width: '100%',
+                minHeight: 168,
+                padding: 0,
+                borderRadius: 12,
+                overflow: 'hidden',
+                border: isActive
+                  ? '1px solid var(--ag-border-gold-strong)'
+                  : '1px solid rgba(255, 255, 255, 0.09)',
+                background: isActive ? 'rgba(216, 179, 106, 0.14)' : 'rgba(255, 255, 255, 0.03)',
+                cursor: 'pointer',
+                textAlign: 'left',
+                color: 'var(--ag-ink-primary)',
+                transition: 'border-color 0.16s ease, background-color 0.16s ease'
+              }}
+            >
+              <div
+                style={{
+                  width: '100%',
+                  height: 104,
+                  flexShrink: 0,
+                  background: '#0b0e17',
+                  overflow: 'hidden',
+                  borderBottom: '1px solid rgba(255, 255, 255, 0.06)'
+                }}
+              >
+                <img
+                  src={thumb || artPlaceholder}
+                  alt=""
+                  loading="lazy"
+                  onError={(e) => {
+                    e.currentTarget.src = artPlaceholder
+                  }}
+                  style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+                />
+              </div>
+              <div
+                style={{
+                  padding: '8px 9px',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 2,
+                  flexShrink: 0
+                }}
+              >
+                <span
+                  style={{
+                    fontSize: 12,
+                    fontWeight: 600,
+                    lineHeight: 1.3,
+                    color: 'var(--ag-ink-primary)',
+                    display: '-webkit-box',
+                    WebkitLineClamp: 2,
+                    WebkitBoxOrient: 'vertical',
+                    overflow: 'hidden'
+                  }}
+                >
+                  {title}
+                </span>
+                {artist ? (
+                  <span
+                    style={{
+                      fontSize: 11,
+                      color: 'var(--ag-ink-secondary)',
+                      whiteSpace: 'nowrap',
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis'
+                    }}
+                  >
+                    {artist}
+                  </span>
+                ) : null}
+                {museum ? (
+                  <span
+                    style={{
+                      fontSize: 10.5,
+                      color: 'var(--ag-accent-gold)',
+                      whiteSpace: 'nowrap',
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis'
+                    }}
+                  >
+                    {museum}
+                  </span>
+                ) : null}
+              </div>
+            </button>
+          )
+        })}
+        {remaining > 0 && (
+          <div style={{ gridColumn: '1 / -1', padding: '4px 0 8px', textAlign: 'center' }}>
+            <button
+              type="button"
+              className="ag-btn ag-btn-gold"
+              onClick={() => setVisibleGridCount((c) => c + 60)}
+              style={{ height: 36, padding: '0 16px', fontSize: 12 }}
+            >
+              +{Math.min(60, remaining)} / {remaining.toLocaleString()}
+            </button>
+          </div>
+        )}
+        {list.length === 0 && (
+          <div
+            style={{
+              gridColumn: '1 / -1',
+              fontSize: 13,
+              color: 'var(--ag-ink-secondary)',
+              padding: '16px 4px',
+              textAlign: 'center'
+            }}
+          >
+            {t('panel.noSearchResults')}
+          </div>
+        )}
+      </div>
+    )
+  }
+
+  const searchInputBox = (value, onChange, placeholder, ariaLabel) => (
+    <input
+      type="search"
+      value={value}
+      onChange={(event) => onChange(event.target.value)}
+      placeholder={placeholder}
+      aria-label={ariaLabel}
+      style={{
+        width: '100%',
+        height: 36,
+        marginBottom: 12,
+        background: 'rgba(255, 255, 255, 0.05)',
+        border: '1px solid rgba(255, 255, 255, 0.11)',
+        color: 'var(--ag-ink-primary)',
+        borderRadius: 10,
+        padding: '0 12px',
+        fontFamily: 'var(--font-sans)',
+        fontSize: 13,
+        boxSizing: 'border-box',
+        flexShrink: 0
+      }}
+    />
+  )
+
+  const panelClassName = isMobileLayout ? 'ag-inspector-mobile' : 'ag-inspector-desktop'
 
   if (isClusterPicker) {
     const count = item.clusterCount ?? filteredClusterArtworks.length
@@ -201,113 +475,35 @@ export default function ArtworkSidePanel({
         tabIndex={-1}
         role="complementary"
         aria-labelledby={titleId}
-        style={{ ...panelStyle, gridTemplateRows: 'auto 1fr', overflow: 'hidden' }}
+        className={panelClassName}
+        style={sheetStyle}
       >
-        <div style={headerBarStyle}>
-          <h2 id={titleId} style={{ margin: 0, fontSize: 18, color: '#f5e6c8' }}>
-            {t('panel.clusterTitle')}
-          </h2>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label={t('panel.closeAria')}
-            style={{
-              border: '1px solid rgba(212, 168, 83, 0.35)',
-              background: 'rgba(42, 28, 18, 0.9)',
-              color: '#f5e6c8',
-              borderRadius: 8,
-              padding: '6px 10px',
-              cursor: 'pointer'
-            }}
-          >
-            {t('panel.close')}
-          </button>
-        </div>
+        {mobileGrabHandle}
+        {headerBar(t('panel.clusterTitle'))}
         <div
           style={{
-            padding: '0 16px 16px 16px',
-            overflow: 'hidden',
-            display: 'grid',
-            gridTemplateRows: 'auto auto 1fr',
+            padding: '12px 16px 16px',
+            display: 'flex',
+            flexDirection: 'column',
             minHeight: 0,
-            flex: 1
+            flex: 1,
+            overflow: 'hidden'
           }}
         >
-          <p style={{ margin: '0 0 10px 0', color: '#d4a853', fontSize: 13 }}>
+          <p style={{ margin: '0 0 10px 0', color: 'var(--ag-accent-gold)', fontSize: 12.5, fontWeight: 500 }}>
             {t('panel.clusterHint', { count })}
           </p>
-          <input
-            type="search"
-            value={clusterQuery}
-            onChange={(event) => setClusterQuery(event.target.value)}
-            placeholder={t('panel.clusterSearchPlaceholder')}
-            aria-label={t('panel.clusterSearchAria')}
-            style={{
-              width: '100%',
-              marginBottom: 12,
-              background: 'rgba(42, 28, 18, 0.75)',
-              border: '1px solid rgba(212, 168, 83, 0.35)',
-              color: '#f5e6c8',
-              borderRadius: 8,
-              padding: '7px 9px'
-            }}
-          />
-          <div
-            role="listbox"
-            aria-label={t('panel.clusterListAria')}
-            style={{
-              display: 'grid',
-              gap: 8,
-              overflow: 'auto',
-              paddingRight: 4,
-              alignContent: 'start',
-              minHeight: 0
-            }}
-          >
-            {filteredClusterArtworks.map((art) => {
-              const museum = art.displayMuseumName ?? art.museumName ?? art.current_location?.museum ?? ''
-              return (
-                <button
-                  key={String(art.id)}
-                  type="button"
-                  role="option"
-                  onClick={() => typeof onSelectArtwork === 'function' && onSelectArtwork(art)}
-                  aria-label={t('panel.openArtworkAria', {
-                    title: art.displayTitle ?? art.title,
-                    artist: art.displayArtist ?? art.artist
-                  })}
-                  style={{
-                    display: 'flex',
-                    flexDirection: 'column',
-                    alignItems: 'stretch',
-                    gap: 4,
-                    padding: '10px 12px',
-                    borderRadius: 10,
-                    border: '1px solid rgba(212, 168, 83, 0.3)',
-                    background: 'rgba(42, 28, 18, 0.85)',
-                    cursor: 'pointer',
-                    textAlign: 'left',
-                    color: '#f5e6c8'
-                  }}
-                >
-                  <span style={{ fontSize: 13, fontWeight: 700, lineHeight: 1.3 }}>
-                    {art.displayTitle ?? art.title}
-                  </span>
-                  <span style={{ fontSize: 12, color: '#c4a882', lineHeight: 1.25 }}>
-                    {art.displayArtist ?? art.artist}
-                  </span>
-                  {museum ? (
-                    <span style={{ fontSize: 11, color: '#d4a853', lineHeight: 1.25 }}>{museum}</span>
-                  ) : null}
-                </button>
-              )
-            })}
-            {filteredClusterArtworks.length === 0 && (
-              <div style={{ gridColumn: '1 / -1', fontSize: 12, color: '#a08060', padding: '8px 4px' }}>
-                {t('panel.noSearchResults')}
-              </div>
-            )}
-          </div>
+          {searchInputBox(
+            clusterQuery,
+            setClusterQuery,
+            t('panel.clusterSearchPlaceholder'),
+            t('panel.clusterSearchAria')
+          )}
+          {renderArtworkCardGrid(
+            filteredClusterArtworks,
+            (art) => typeof onSelectArtwork === 'function' && onSelectArtwork(art),
+            t('panel.clusterListAria')
+          )}
         </div>
       </aside>
     )
@@ -321,84 +517,37 @@ export default function ArtworkSidePanel({
         tabIndex={-1}
         role="complementary"
         aria-labelledby={titleId}
-        style={panelStyle}
+        className={panelClassName}
+        style={sheetStyle}
       >
-        <div style={headerBarStyle}>
-          <h2 id={titleId} style={{ margin: 0, fontSize: 18, color: '#f5e6c8' }}>
-            {`${item.museumName}${t('panel.collectionSuffix')}`}
-          </h2>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label={t('panel.closeAria')}
-            style={{
-              border: '1px solid rgba(212, 168, 83, 0.35)',
-              background: 'rgba(42, 28, 18, 0.9)',
-              color: '#f5e6c8',
-              borderRadius: 8,
-              padding: '6px 10px',
-              cursor: 'pointer'
-            }}
-          >
-            {t('panel.close')}
-          </button>
-        </div>
-        <div style={{ padding: '0 16px 16px', minHeight: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
-          <p style={{ margin: '0 0 8px 0', color: '#d4a853', fontSize: 12 }}>
+        {mobileGrabHandle}
+        {headerBar(`${item.museumName}${t('panel.collectionSuffix')}`)}
+        <div
+          style={{
+            padding: '12px 16px 16px',
+            display: 'flex',
+            flexDirection: 'column',
+            minHeight: 0,
+            flex: 1,
+            overflow: 'hidden'
+          }}
+        >
+          <p style={{ margin: '0 0 10px 0', color: 'var(--ag-accent-gold)', fontSize: 12.5, fontWeight: 500 }}>
             {t('panel.museumCount', { count: item.stackCount })}
           </p>
-          <input
-            type="search"
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            placeholder={t('panel.museumSearchPlaceholder')}
-            aria-label={t('panel.museumSearchAria')}
-            style={{
-              width: '100%',
-              marginBottom: 8,
-              background: 'rgba(42, 28, 18, 0.75)',
-              border: '1px solid rgba(212, 168, 83, 0.35)',
-              color: '#f5e6c8',
-              borderRadius: 8,
-              padding: '7px 9px'
-            }}
-          />
-          <div
-            role="listbox"
-            aria-label={t('panel.museumListAria')}
-            style={{ display: 'grid', gap: 6, overflow: 'auto', minHeight: 0, flex: 1 }}
-          >
-            {filteredMuseumArtworks.map((art) => (
-              <button
-                key={art.id}
-                type="button"
-                role="option"
-                onClick={() => {
-                  setSelectedId(art.id)
-                  setImageEnabled(dataReady)
-                }}
-                style={{
-                  textAlign: 'left',
-                  padding: '8px 10px',
-                  borderRadius: 8,
-                  border: '1px solid rgba(212, 168, 83, 0.25)',
-                  background: 'rgba(42, 28, 18, 0.75)',
-                  color: '#f5e6c8',
-                  cursor: 'pointer'
-                }}
-              >
-                <span style={{ display: 'block', fontSize: 13, fontWeight: 700 }}>
-                  {art.displayTitle ?? art.title}
-                </span>
-                <span style={{ display: 'block', fontSize: 12, color: '#c4a882' }}>
-                  {art.displayArtist ?? art.artist}
-                </span>
-                <span style={{ display: 'block', fontSize: 11, color: '#d4a853' }}>
-                  {art.displayMuseumName ?? art.museumName ?? item.museumName}
-                </span>
-              </button>
-            ))}
-          </div>
+          {searchInputBox(
+            query,
+            setQuery,
+            t('panel.museumSearchPlaceholder'),
+            t('panel.museumSearchAria')
+          )}
+          {renderArtworkCardGrid(
+            filteredMuseumArtworks,
+            (art) => {
+              setSelectedId(art.id)
+            },
+            t('panel.museumListAria')
+          )}
         </div>
       </aside>
     )
@@ -412,34 +561,40 @@ export default function ArtworkSidePanel({
         tabIndex={-1}
         role="complementary"
         aria-labelledby={titleId}
-        style={panelStyle}
+        className={panelClassName}
+        style={sheetStyle}
       >
-        <div style={headerBarStyle}>
-          <h2 id={titleId} style={{ margin: 0, fontSize: 18, color: '#f5e6c8' }}>
-            {t('panel.detailsTitle')}
-          </h2>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label={t('panel.closeAria')}
-            style={{
-              border: '1px solid rgba(212, 168, 83, 0.35)',
-              background: 'rgba(42, 28, 18, 0.9)',
-              color: '#f5e6c8',
-              borderRadius: 8,
-              padding: '6px 10px',
-              cursor: 'pointer'
-            }}
-          >
-            {t('panel.close')}
-          </button>
-        </div>
-        <div style={{ padding: '12px 16px 20px', color: '#c4a882', fontSize: 13, lineHeight: 1.5, minHeight: 0 }}>
+        {mobileGrabHandle}
+        {headerBar(t('panel.detailsTitle'))}
+        <div style={{ padding: '16px 18px', color: 'var(--ag-ink-secondary)', fontSize: 13, lineHeight: 1.6 }}>
           {t('panel.unavailable')}
         </div>
       </aside>
     )
   }
+
+  const artworkTitle = selectedArtwork.displayTitle ?? selectedArtwork.title
+  const artistName = selectedArtwork.displayArtist ?? selectedArtwork.artist
+  const yearValue = selectedArtwork.displayYear ?? selectedArtwork.creation_year ?? selectedArtwork.year
+  const mediumValue = selectedArtwork.displayMedium ?? selectedArtwork.medium
+  const locationParts = [
+    selectedArtwork.displayMuseumName ??
+      selectedArtwork.current_location?.museum ??
+      selectedArtwork.museumName,
+    selectedArtwork.displayCity || selectedArtwork.current_location?.city,
+    selectedArtwork.displayCountry || selectedArtwork.current_location?.country
+  ].filter(Boolean)
+  const descriptionText =
+    selectedArtwork.displayHistorical ??
+    selectedArtwork.displayDescription ??
+    selectedArtwork.historical_text ??
+    selectedArtwork.description
+
+  const periodKey = String(selectedArtwork.displayPeriod ?? resolveValidatedPeriod(selectedArtwork) ?? '')
+  const periodText =
+    periodKey && periodKey !== 'unknown' && t(`period.${periodKey}`) !== `period.${periodKey}`
+      ? t(`period.${periodKey}`)
+      : ''
 
   return (
     <aside
@@ -449,321 +604,207 @@ export default function ArtworkSidePanel({
       role="complementary"
       aria-labelledby={titleId}
       aria-describedby={descId}
-      style={panelStyle}
+      className={panelClassName}
+      style={sheetStyle}
     >
-      <div style={headerBarStyle}>
-        <h2 id={titleId} style={{ margin: 0, fontSize: 18, color: '#f5e6c8' }}>
-          {isMuseumStack
-            ? `${item.museumName}${t('panel.collectionSuffix')}`
-            : t('panel.detailsTitle')}
-        </h2>
-        <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-          {selectedArtwork && onPresent && !isClusterPicker ? (
-            <button
-              type="button"
-              onClick={() => onPresent(selectedArtwork)}
-              aria-label={t('panel.presentAria')}
-              data-testid="present-mode-open"
-              style={{
-                border: '1px solid rgba(212, 168, 83, 0.55)',
-                background: 'rgba(58, 36, 21, 0.9)',
-                color: '#f5e6c8',
-                borderRadius: 8,
-                padding: '6px 10px',
-                cursor: 'pointer',
-                fontWeight: 700
-              }}
-            >
-              {t('panel.present')}
-            </button>
-          ) : null}
+      {mobileGrabHandle}
+      {headerBar(
+        isMuseumStack
+          ? `${item.museumName}${t('panel.collectionSuffix')}`
+          : t('panel.detailsTitle'),
+        selectedArtwork && onPresent && !isClusterPicker ? (
           <button
             type="button"
-            onClick={onClose}
-            aria-label={t('panel.closeAria')}
-            style={{
-              border: '1px solid rgba(212, 168, 83, 0.35)',
-              background: 'rgba(42, 28, 18, 0.9)',
-              color: '#f5e6c8',
-              borderRadius: 8,
-              padding: '6px 10px',
-              cursor: 'pointer'
-            }}
+            onClick={() => onPresent(selectedArtwork)}
+            aria-label={t('panel.presentAria')}
+            data-testid="present-mode-open"
+            className="ag-btn ag-btn-gold"
+            style={{ height: 32, padding: '0 12px', fontSize: 12 }}
           >
-            {t('panel.close')}
+            {t('panel.present')}
           </button>
-        </div>
-      </div>
+        ) : null
+      )}
 
-      {locationNavBar}
-
-      <div
-        style={{
-          minHeight: 0,
-          display: 'flex',
-          flexDirection: 'column',
-          overflow: 'hidden'
-        }}
-      >
-      {isMuseumStack && (
-        <div style={{ padding: '0 16px 8px 16px', flexShrink: 0 }}>
-          <div
+      {showLocationNav && (
+        <div
+          data-testid="panel-location-nav"
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 8,
+            padding: '8px 16px',
+            borderBottom: '1px solid rgba(255, 255, 255, 0.07)',
+            background: 'rgba(255, 255, 255, 0.02)',
+            flexShrink: 0
+          }}
+        >
+          <button
+            type="button"
+            disabled={!canGoPrev}
+            onClick={() => canGoPrev && onNavigateLocation?.(-1)}
+            aria-label={t('panel.prevAria')}
+            data-testid="panel-location-prev"
+            className="ag-btn"
+            style={{ height: 30, padding: '0 10px', fontSize: 12 }}
+          >
+            {t('panel.prev')}
+          </button>
+          <span
             style={{
-              marginBottom: 8,
-              borderRadius: 10,
-              overflow: 'hidden',
-              height: 116,
-                border: '1px solid rgba(212, 168, 83, 0.25)',
-                background: '#2a1c12'
+              fontSize: 12,
+              color: 'var(--ag-accent-gold)',
+              textAlign: 'center',
+              flex: 1,
+              fontVariantNumeric: 'tabular-nums'
             }}
           >
-            <img
-              src={item.museumImageUrl || '/museums/default-museum.svg'}
-              alt={item.museumName}
-              style={{ width: '100%', height: '100%', objectFit: 'cover' }}
-            />
-          </div>
-          <p style={{ margin: '0 0 8px 0', color: '#d4a853', fontSize: 12 }}>
-            {t('panel.museumCount', { count: item.stackCount })}
-          </p>
-          <input
-            type="search"
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            placeholder={t('panel.museumSearchPlaceholder')}
-            aria-label={t('panel.museumSearchAria')}
-            style={{
-              width: '100%',
-              marginBottom: 8,
-              background: 'rgba(42, 28, 18, 0.75)',
-              border: '1px solid rgba(212, 168, 83, 0.35)',
-              color: '#f5e6c8',
-              borderRadius: 8,
-              padding: '7px 9px'
-            }}
-          />
-          <div
-            role="listbox"
-            aria-label={t('panel.museumListAria')}
-            style={{
-              display: 'grid',
-              gap: 6,
-              maxHeight: 132,
-              overflow: 'auto',
-              paddingRight: 2,
-              minHeight: 0,
-              WebkitOverflowScrolling: 'touch'
-            }}
+            {t('panel.locationProgress', { index: locationIndex + 1, total: locationQueue.length })}
+          </span>
+          <button
+            type="button"
+            disabled={!canGoNext}
+            onClick={() => canGoNext && onNavigateLocation?.(1)}
+            aria-label={t('panel.nextAria')}
+            data-testid="panel-location-next"
+            className="ag-btn"
+            style={{ height: 30, padding: '0 10px', fontSize: 12 }}
           >
-            {filteredMuseumArtworks.map((art) => {
-              const isActive = String(art.id) === String(selectedArtwork.id)
-              return (
-                <button
-                  key={art.id}
-                  type="button"
-                  role="option"
-                  aria-selected={isActive}
-                  onClick={() => {
-                    setSelectedId(art.id)
-                    setImageEnabled(dataReady)
-                  }}
-                  style={{
-                    textAlign: 'left',
-                    padding: '6px 8px',
-                    borderRadius: 8,
-                    border: isActive ? '1px solid rgba(212, 168, 83, 0.85)' : '1px solid rgba(212, 168, 83, 0.25)',
-                    background: isActive ? 'rgba(58, 36, 21, 0.85)' : 'rgba(42, 28, 18, 0.75)',
-                    color: '#f5e6c8',
-                    cursor: 'pointer'
-                  }}
-                >
-                  <span style={{ display: 'block', fontSize: 12, fontWeight: 700 }}>
-                    {art.displayTitle ?? art.title}
-                  </span>
-                  <span style={{ display: 'block', fontSize: 11, color: '#c4a882' }}>
-                    {art.displayArtist ?? art.artist}
-                  </span>
-                </button>
-              )
-            })}
-            {filteredMuseumArtworks.length === 0 && (
-              <div style={{ fontSize: 12, color: '#a08060', padding: '6px 2px' }}>
-                {t('panel.noSearchResults')}
-              </div>
-            )}
-          </div>
+            {t('panel.next')}
+          </button>
         </div>
       )}
 
-      <div style={{ padding: '0 16px 10px 16px', flexShrink: 0 }}>
-        <div style={{ display: 'flex', gap: 8, marginBottom: 8 }}>
-          <button
-            type="button"
-            onClick={() => setScale((s) => Math.max(1, s - 0.2))}
-            aria-label={t('panel.zoomOutAria')}
-            style={{
-              border: '1px solid rgba(212, 168, 83, 0.35)',
-              background: 'rgba(42, 28, 18, 0.7)',
-              color: '#f5e6c8',
-              borderRadius: 8,
-              padding: '6px 10px',
-              cursor: 'pointer'
-            }}
-          >
-            -
-          </button>
-          <button
-            type="button"
-            onClick={() => setScale((s) => Math.min(4, s + 0.2))}
-            aria-label={t('panel.zoomInAria')}
-            style={{
-              border: '1px solid rgba(212, 168, 83, 0.35)',
-              background: 'rgba(42, 28, 18, 0.7)',
-              color: '#f5e6c8',
-              borderRadius: 8,
-              padding: '6px 10px',
-              cursor: 'pointer'
-            }}
-          >
-            +
-          </button>
-          <button
-            type="button"
-            onClick={() => setScale(1)}
-            aria-label={t('panel.resetZoomAria')}
-            style={{
-              border: '1px solid rgba(212, 168, 83, 0.35)',
-              background: 'rgba(42, 28, 18, 0.7)',
-              color: '#f5e6c8',
-              borderRadius: 8,
-              padding: '6px 10px',
-              cursor: 'pointer'
-            }}
-          >
-            {t('panel.reset')}
-          </button>
-        </div>
-        <div
-          style={{
-            height: 220,
-            borderRadius: 10,
-            overflow: 'hidden',
-            border: '1px solid rgba(212, 168, 83, 0.25)',
-            background: '#2a1c12',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            position: 'relative'
-          }}
-        >
-          <LazyArtworkImage
-            artwork={selectedArtwork}
-            size="detail"
-            enabled={imageEnabled}
-            alt={selectedArtwork.displayTitle ?? selectedArtwork.title}
-            objectFit="contain"
-            onLoadStateChange={setImageLoadState}
-            style={{
-              transform: `scale(${scale})`,
-              transition: 'transform 0.12s ease'
-            }}
-          />
-          {imageLoadState === 'loading' && (
-            <div
-              data-testid="panel-image-loading"
-              style={{
-                position: 'absolute',
-                inset: 0,
-                display: 'flex',
-                flexDirection: 'column',
-                alignItems: 'center',
-                justifyContent: 'center',
-                gap: 10,
-                background: 'rgba(26, 18, 12, 0.72)',
-                color: '#f5e6c8',
-                pointerEvents: 'none'
-              }}
-            >
-              <div
-                aria-hidden="true"
-                style={{
-                  width: 28,
-                  height: 28,
-                  borderRadius: '50%',
-                  border: '3px solid rgba(212, 168, 83, 0.25)',
-                  borderTopColor: '#d4a853',
-                  animation: 'panelImageSpin 0.9s linear infinite'
-                }}
-              />
-              <span style={{ fontSize: 13, fontWeight: 600 }}>{t('panel.imageLoading')}</span>
-            </div>
-          )}
-          {(imageLoadState === 'error' || imageLoadState === 'unavailable') && (
-            <div
-              data-testid="panel-image-unavailable"
-              style={{
-                position: 'absolute',
-                inset: 0,
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                padding: '0 16px',
-                background: 'rgba(26, 18, 12, 0.85)',
-                color: '#c4a882',
-                fontSize: 13,
-                textAlign: 'center',
-                pointerEvents: 'none'
-              }}
-            >
-              {t('panel.imageUnavailable')}
-            </div>
-          )}
-        </div>
-      </div>
-
       <div
+        className="ag-scroll"
         style={{
           flex: 1,
           minHeight: 0,
-          overflow: 'auto',
+          overflowY: 'auto',
           WebkitOverflowScrolling: 'touch',
-          padding: '0 16px 20px 16px',
-          color: '#c4a882'
+          padding: '14px 16px 24px',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: 14
         }}
       >
-        <h3 style={{ marginTop: 0, marginBottom: 8, color: '#f5e6c8' }}>
-          {selectedArtwork.displayTitle ?? selectedArtwork.title}
-        </h3>
-        <p style={{ margin: '0 0 6px 0' }}>
-          <strong>{t('panel.artist')}:</strong> {selectedArtwork.displayArtist ?? selectedArtwork.artist}
-        </p>
-        <p style={{ margin: '0 0 6px 0' }}>
-          <strong>{t('panel.year')}:</strong>{' '}
-          {selectedArtwork.displayYear ?? selectedArtwork.creation_year ?? selectedArtwork.year}
-        </p>
-        <p style={{ margin: '0 0 6px 0' }}>
-          <strong>{t('panel.medium')}:</strong>{' '}
-          {selectedArtwork.displayMedium ?? selectedArtwork.medium}
-        </p>
-        <p style={{ margin: '0 0 10px 0' }}>
-          <strong>{t('panel.location')}:</strong>{' '}
-          {selectedArtwork.displayMuseumName ??
-            selectedArtwork.current_location?.museum ??
-            selectedArtwork.museumName}
-          {selectedArtwork.displayCity || selectedArtwork.current_location?.city
-            ? `, ${selectedArtwork.displayCity || selectedArtwork.current_location?.city}`
-            : ''}
-          {selectedArtwork.displayCountry || selectedArtwork.current_location?.country
-            ? `, ${selectedArtwork.displayCountry || selectedArtwork.current_location?.country}`
-            : ''}
-        </p>
-        <p id={descId} style={{ lineHeight: 1.65 }}>
-          {selectedArtwork.displayHistorical ??
-            selectedArtwork.displayDescription ??
-            selectedArtwork.historical_text ??
-            selectedArtwork.description}
-        </p>
-      </div>
+        <ZoomableArtworkStage
+          artwork={selectedArtwork}
+          enabled={imageEnabled}
+          alt={artworkTitle}
+          height={isMobileLayout ? 210 : 250}
+          showHint={!isMobileLayout}
+          t={t}
+        />
+
+        <div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 6 }}>
+            {periodText ? (
+              <span
+                style={{
+                  fontSize: 11,
+                  fontWeight: 600,
+                  color: 'var(--ag-accent-gold-bright)',
+                  background: 'rgba(216, 179, 106, 0.14)',
+                  border: '1px solid rgba(216, 179, 106, 0.30)',
+                  padding: '2px 9px',
+                  borderRadius: 999
+                }}
+              >
+                {periodText}
+              </span>
+            ) : null}
+          </div>
+          <h3
+            className="ag-serif"
+            style={{
+              margin: '0 0 4px 0',
+              fontSize: 22,
+              fontWeight: 600,
+              lineHeight: 1.25,
+              color: 'var(--ag-ink-primary)'
+            }}
+          >
+            {artworkTitle}
+          </h3>
+          <p style={{ margin: 0, fontSize: 14, color: 'var(--ag-accent-gold)', fontWeight: 500 }}>
+            {artistName}
+          </p>
+        </div>
+
+        <dl
+          style={{
+            margin: 0,
+            display: 'grid',
+            gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
+            gap: '10px 12px',
+            padding: '12px 14px',
+            borderRadius: 12,
+            background: 'rgba(255, 255, 255, 0.03)',
+            border: '1px solid rgba(255, 255, 255, 0.07)'
+          }}
+        >
+          <div>
+            <dt style={{ fontSize: 11, color: 'var(--ag-ink-muted)', marginBottom: 2 }}>{t('panel.artist')}</dt>
+            <dd style={{ margin: 0, fontSize: 13, color: 'var(--ag-ink-primary)', fontWeight: 500 }}>
+              {artistName}
+            </dd>
+          </div>
+          <div>
+            <dt style={{ fontSize: 11, color: 'var(--ag-ink-muted)', marginBottom: 2 }}>{t('panel.year')}</dt>
+            <dd style={{ margin: 0, fontSize: 13, color: 'var(--ag-ink-primary)', fontWeight: 500 }}>
+              {yearValue}
+            </dd>
+          </div>
+          <div>
+            <dt style={{ fontSize: 11, color: 'var(--ag-ink-muted)', marginBottom: 2 }}>{t('panel.medium')}</dt>
+            <dd style={{ margin: 0, fontSize: 13, color: 'var(--ag-ink-primary)' }}>{mediumValue}</dd>
+          </div>
+          <div>
+            <dt style={{ fontSize: 11, color: 'var(--ag-ink-muted)', marginBottom: 2 }}>{t('panel.location')}</dt>
+            <dd style={{ margin: 0, fontSize: 13, color: 'var(--ag-ink-primary)' }}>
+              {locationParts.join(', ')}
+            </dd>
+          </div>
+        </dl>
+
+        {descriptionText ? (
+          <p
+            id={descId}
+            style={{
+              margin: 0,
+              fontSize: 14,
+              lineHeight: 1.68,
+              color: 'var(--ag-ink-secondary)'
+            }}
+          >
+            {descriptionText}
+          </p>
+        ) : null}
+
+        {isMuseumStack && (
+          <div style={{ borderTop: '1px solid rgba(255, 255, 255, 0.08)', paddingTop: 12 }}>
+            <p style={{ margin: '0 0 8px 0', color: 'var(--ag-accent-gold)', fontSize: 12, fontWeight: 600 }}>
+              {t('panel.museumCount', { count: item.stackCount })}
+            </p>
+            {searchInputBox(
+              query,
+              setQuery,
+              t('panel.museumSearchPlaceholder'),
+              t('panel.museumSearchAria')
+            )}
+            <div style={{ maxHeight: 220, display: 'flex', flexDirection: 'column' }}>
+              {renderArtworkCardGrid(
+                filteredMuseumArtworks,
+                (art) => {
+                  setSelectedId(art.id)
+                },
+                t('panel.museumListAria')
+              )}
+            </div>
+          </div>
+        )}
       </div>
     </aside>
   )

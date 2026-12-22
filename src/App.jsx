@@ -19,22 +19,20 @@ import { getZoomBand, resolveHtmlMarkerData, resolveLodData } from './services/a
 import { readStoredLocale, writeStoredLocale, translate } from './i18n/translations'
 import { localizeArtworkDisplay } from './i18n/localizeArtworkDisplay'
 import { buildLocationQueue, indexInPresentationQueue } from './lib/presentationQueue.js'
-
-const MARKER_STYLE_TAG_ID = 'art-globe-marker-animations'
+import { findCuratedJourney } from './constants/curatedJourneys.js'
 
 /** Equirectangular blue marble (react-globe.gl / three-globe); omitting globeImageUrl renders a black sphere per library docs. */
 const EARTH_BLUE_MARBLE_URL = 'https://unpkg.com/three-globe/example/img/earth-blue-marble.jpg'
+const DEFAULT_POV = { lat: 24, lng: 90, altitude: 2.4 }
 const MIN_CAMERA_ALTITUDE = 0.55
 const MAX_CAMERA_ALTITUDE = 6.2
 const ZOOM_STEP_RATIO = 0.82
 const ZOOM_BUTTON_ANIMATION_MS = 620
 /** Globe CSS2D labels get z-index up to ~number of markers; keep all fixed UI above that band. */
-const Z_BOOTSTRAP_SCRIM = 10045
-const Z_PANEL_BACKDROP = 10030
 const Z_STATS_PERIOD = 10010
 const Z_ZOOM_CONTROLS = 10015
-const Z_LEFT_NAV = 10020
-const Z_CLUSTER_HINT = 10025
+const Z_TOP_HUD = 10025
+const Z_CLUSTER_HINT = 10028
 
 const spreadOutArtworks = (data) => {
   const locationCounts = {}
@@ -74,7 +72,10 @@ function App() {
   const [selectedPeriods, setSelectedPeriods] = useState([])
   const [showAllArtworks, setShowAllArtworks] = useState(false)
   const [clusterHint, setClusterHint] = useState('')
-  const [cameraAltitude, setCameraAltitude] = useState(2.4)
+  const [cameraAltitude, setCameraAltitude] = useState(DEFAULT_POV.altitude)
+  const [autoRotateEnabled, setAutoRotateEnabled] = useState(true)
+  const [hasInteracted, setHasInteracted] = useState(false)
+  const [forceHelpHint, setForceHelpHint] = useState(false)
   const [viewport, setViewport] = useState({ width: window.innerWidth, height: window.innerHeight })
   const [locale, setLocale] = useState(() => readStoredLocale())
   const globeRef = useRef(null)
@@ -82,7 +83,8 @@ function App() {
   const idleTimerRef = useRef(null)
   const clusterHintTimerRef = useRef(null)
   const zoomRafRef = useRef(null)
-  const pendingAltitudeRef = useRef(2.4)
+  const pendingAltitudeRef = useRef(DEFAULT_POV.altitude)
+  const autoRotatePrefRef = useRef(true)
   const visualFxRef = useRef({
     cloudMesh: null,
     cloudGeometry: null,
@@ -104,7 +106,11 @@ function App() {
   })
   const deepLinkHandledRef = useRef(false)
   const deepLinkLoadStartedRef = useRef(false)
-  const locationQueueRef = useRef(/** @type {Record<string, unknown>[] | null} */ (null))
+  const [locationQueueSeed, setLocationQueueSeed] = useState(null)
+
+  useEffect(() => {
+    autoRotatePrefRef.current = autoRotateEnabled
+  }, [autoRotateEnabled])
 
   const bumpThumbnailEpoch = useCallback(() => {
     setThumbnailEpoch((n) => n + 1)
@@ -170,13 +176,14 @@ function App() {
       bumpThumbnailEpoch()
     }
   }, [thumbReady, thumbnailEpoch, bumpThumbnailEpoch])
+
   const datasetStats = useMemo(() => {
     const periodCounts = new Map()
     for (const art of allArtworksBase) {
       const period = String(art.time_period || art.timePeriod || 'unknown')
       periodCounts.set(period, (periodCounts.get(period) || 0) + 1)
     }
-    const sortedEntries = (map, limit = 4) =>
+    const sortedEntries = (map, limit = 12) =>
       [...map.entries()]
         .sort((a, b) => b[1] - a[1])
         .slice(0, limit)
@@ -213,15 +220,18 @@ function App() {
     return artworkById.get(String(activeMarker.id)) ?? activeMarker
   }, [activeMarker, artworkById])
 
+  const inspectorOpen = Boolean(selectedItemForPanel && activeMarker)
+
   const scheduleAutoRotateResume = useCallback(() => {
     const controls = controlsRef.current
     if (!controls) return
     controls.autoRotate = false
     if (idleTimerRef.current) window.clearTimeout(idleTimerRef.current)
     idleTimerRef.current = window.setTimeout(() => {
-      if (!selectedItemForPanel) controls.autoRotate = true
-    }, 3000)
+      if (!selectedItemForPanel && autoRotatePrefRef.current) controls.autoRotate = true
+    }, 3200)
   }, [selectedItemForPanel])
+
   const pauseAutoRotate = useCallback(() => {
     const controls = controlsRef.current
     if (!controls) return
@@ -229,48 +239,8 @@ function App() {
     if (idleTimerRef.current) window.clearTimeout(idleTimerRef.current)
   }, [])
 
-  useEffect(() => {
-    if (document.getElementById(MARKER_STYLE_TAG_ID)) return
-    const styleTag = document.createElement('style')
-    styleTag.id = MARKER_STYLE_TAG_ID
-    styleTag.textContent = `
-      @keyframes artMarkerPulseArtwork {
-        0% { box-shadow: 0 2px 9px rgba(0, 0, 0, 0.33), 0 0 0 0 rgba(212, 168, 83, 0.30); }
-        70% { box-shadow: 0 3px 12px rgba(0, 0, 0, 0.38), 0 0 0 7px rgba(212, 168, 83, 0); }
-        100% { box-shadow: 0 2px 9px rgba(0, 0, 0, 0.33), 0 0 0 0 rgba(212, 168, 83, 0); }
-      }
-      @keyframes artMarkerPulseCluster {
-        0% { box-shadow: 0 2px 9px rgba(0, 0, 0, 0.33), 0 0 0 0 rgba(212, 168, 83, 0.26); }
-        70% { box-shadow: 0 3px 12px rgba(0, 0, 0, 0.38), 0 0 0 8px rgba(212, 168, 83, 0); }
-        100% { box-shadow: 0 2px 9px rgba(0, 0, 0, 0.33), 0 0 0 0 rgba(212, 168, 83, 0); }
-      }
-      @keyframes artMarkerImageLoading {
-        0% { filter: brightness(0.95); }
-        50% { filter: brightness(1.08); }
-        100% { filter: brightness(0.95); }
-      }
-      .art-marker-pin {
-        transform-origin: center;
-      }
-      .art-marker-pin--artwork {
-        animation: artMarkerPulseArtwork 2.7s ease-in-out infinite;
-      }
-      .art-marker-pin--cluster {
-        animation: artMarkerPulseCluster 2.4s ease-in-out infinite;
-      }
-      .art-marker-pin--loading {
-        animation:
-          artMarkerPulseArtwork 2.7s ease-in-out infinite,
-          artMarkerImageLoading 1.2s ease-in-out infinite;
-      }
-      .art-marker-pin--cluster.art-marker-pin--loading {
-        animation:
-          artMarkerPulseCluster 2.4s ease-in-out infinite,
-          artMarkerImageLoading 1.2s ease-in-out infinite;
-      }
-    `
-    document.head.appendChild(styleTag)
-    return () => styleTag.remove()
+  const markInteracted = useCallback(() => {
+    setHasInteracted(true)
   }, [])
 
   const buildCloudTexture = useCallback(() => {
@@ -303,7 +273,7 @@ function App() {
   const onGlobeReady = useCallback(() => {
     const controls = globeRef.current?.controls?.()
     if (!controls) return
-    controls.autoRotate = true
+    controls.autoRotate = autoRotatePrefRef.current
     controls.autoRotateSpeed = 0.16
     controls.enablePan = false
     controlsRef.current = controls
@@ -312,16 +282,26 @@ function App() {
     controls.addEventListener('end', scheduleAutoRotateResume)
 
     const globe = globeRef.current
-    globe?.pointOfView({ lat: 24, lng: 90, altitude: 6 }, 0)
-    maybePreloadRegion(24, 90, 6)
+    const journeyParam = new URLSearchParams(window.location.search).get('journey')
+    const initialJourney = findCuratedJourney(journeyParam)
+    const targetPov = initialJourney
+      ? { lat: initialJourney.lat, lng: initialJourney.lng, altitude: initialJourney.altitude }
+      : DEFAULT_POV
+
+    if (initialJourney && Array.isArray(initialJourney.periods) && initialJourney.periods.length > 0) {
+      setSelectedPeriods(initialJourney.periods)
+    }
+
+    globe?.pointOfView({ lat: targetPov.lat, lng: targetPov.lng, altitude: 6 }, 0)
+    maybePreloadRegion(targetPov.lat, targetPov.lng, 6)
     if (visualFxRef.current.flyInTimer) window.clearTimeout(visualFxRef.current.flyInTimer)
     visualFxRef.current.flyInTimer = window.setTimeout(() => {
-      globe?.pointOfView({ lat: 24, lng: 90, altitude: 2.4 }, 2500)
-      maybePreloadRegion(24, 90, 2.4)
+      globe?.pointOfView(targetPov, 2200)
+      maybePreloadRegion(targetPov.lat, targetPov.lng, targetPov.altitude)
       window.setTimeout(() => {
         const pov = globeRef.current?.pointOfView?.()
         if (pov && Number.isFinite(pov.altitude)) setCameraAltitude(pov.altitude)
-      }, 2600)
+      }, 2300)
     }, 140)
 
     if (visualFxRef.current.initialized) return
@@ -418,12 +398,12 @@ function App() {
     visualFxRef.current.starGeometryFar = starGeometryFar
     visualFxRef.current.starMaterialFar = starMaterialFar
     visualFxRef.current.animationFrame = window.requestAnimationFrame(animate)
-  }, [buildCloudTexture, maybePreloadRegion, scheduleAutoRotateResume, setCameraAltitude])
+  }, [buildCloudTexture, maybePreloadRegion, scheduleAutoRotateResume])
 
   useEffect(() => {
     const controls = controlsRef.current
-    if (controls) controls.autoRotate = !selectedItemForPanel
-  }, [selectedItemForPanel])
+    if (controls) controls.autoRotate = !selectedItemForPanel && autoRotateEnabled
+  }, [selectedItemForPanel, autoRotateEnabled])
 
   useEffect(() => {
     const onResize = () => setViewport({ width: window.innerWidth, height: window.innerHeight })
@@ -482,13 +462,12 @@ function App() {
 
   const focusOnArtwork = useCallback((art, nextAltitude = 1.1) => {
     if (typeof art?.lat !== 'number' || typeof art?.lng !== 'number') return
-    globeRef.current?.pointOfView({ lat: art.lat, lng: art.lng, altitude: nextAltitude }, 1000)
+    globeRef.current?.pointOfView({ lat: art.lat, lng: art.lng, altitude: nextAltitude }, 950)
   }, [])
 
   const getZoomInAltitude = useCallback((currentAltitude) => {
     const current = Number(currentAltitude)
     if (!Number.isFinite(current)) return 1.1
-    // Keep click-focus monotonic: never move to a farther altitude.
     const target = Math.max(0.6, current * 0.82)
     return Math.min(current, target)
   }, [])
@@ -496,6 +475,7 @@ function App() {
   const handleGlobalSearchSelect = useCallback(
     async (art) => {
       if (!art) return
+      markInteracted()
       const chunkId = typeof art.chunkId === 'string' ? art.chunkId : null
       if (chunkId) {
         try {
@@ -521,6 +501,7 @@ function App() {
       focusOnArtwork,
       getZoomInAltitude,
       loadChunksById,
+      markInteracted,
       pauseAutoRotate,
       scheduleAutoRotateResume,
       selectedPeriods
@@ -540,9 +521,9 @@ function App() {
       artworkById,
       allArtworks,
       panelArtwork,
-      locationQueueRef.current
+      locationQueueSeed
     )
-  }, [panelArtwork, activeMarker, selectedItemForPanel, artworkById, allArtworks])
+  }, [panelArtwork, activeMarker, selectedItemForPanel, artworkById, allArtworks, locationQueueSeed])
 
   const locationIndex = useMemo(
     () => indexInPresentationQueue(locationQueue, panelArtwork),
@@ -557,9 +538,9 @@ function App() {
       artworkById,
       allArtworks,
       presentArtwork,
-      locationQueueRef.current
+      locationQueueSeed
     )
-  }, [presentArtwork, activeMarker, selectedItemForPanel, artworkById, allArtworks])
+  }, [presentArtwork, activeMarker, selectedItemForPanel, artworkById, allArtworks, locationQueueSeed])
 
   const syncArtUrlParam = useCallback((artId) => {
     const url = new URL(window.location.href)
@@ -579,14 +560,14 @@ function App() {
         artworkById,
         allArtworks,
         resolved,
-        locationQueueRef.current
+        locationQueueSeed
       )
       setPresentArtwork(resolved)
       setPresentQueueIndex(indexInPresentationQueue(queue, resolved))
       syncArtUrlParam(String(resolved.id ?? resolved.artwork_id ?? ''))
       pauseAutoRotate()
     },
-    [activeMarker, artworkById, allArtworks, pauseAutoRotate, selectedItemForPanel, syncArtUrlParam]
+    [activeMarker, artworkById, allArtworks, locationQueueSeed, pauseAutoRotate, selectedItemForPanel, syncArtUrlParam]
   )
 
   const navigateLocation = useCallback(
@@ -658,57 +639,112 @@ function App() {
   const handlePointClick = useCallback(
     (point) => {
       if (!point) return
+      markInteracted()
       pauseAutoRotate()
       scheduleAutoRotateResume()
-      if (point.isCluster) {
-        setClusterHint('')
-        setActiveMarker(point)
-        return
-      }
       setClusterHint('')
       setActiveMarker(point)
     },
-    [pauseAutoRotate, scheduleAutoRotateResume]
+    [markInteracted, pauseAutoRotate, scheduleAutoRotateResume]
   )
 
-  const handleZoom = useCallback(({ altitude }) => {
-    pendingAltitudeRef.current = altitude
-    if (zoomRafRef.current) return
-    zoomRafRef.current = window.requestAnimationFrame(() => {
-      setCameraAltitude(pendingAltitudeRef.current)
-      const pov = globeRef.current?.pointOfView?.()
-      if (pov) maybePreloadRegion(pov.lat, pov.lng, pendingAltitudeRef.current)
-      zoomRafRef.current = null
-    })
-  }, [maybePreloadRegion])
+  const handleZoom = useCallback(
+    ({ altitude }) => {
+      pendingAltitudeRef.current = altitude
+      if (zoomRafRef.current) return
+      zoomRafRef.current = window.requestAnimationFrame(() => {
+        setCameraAltitude(pendingAltitudeRef.current)
+        const pov = globeRef.current?.pointOfView?.()
+        if (pov) maybePreloadRegion(pov.lat, pov.lng, pendingAltitudeRef.current)
+        zoomRafRef.current = null
+      })
+    },
+    [maybePreloadRegion]
+  )
 
   const handleZoomInClick = useCallback(() => {
     if (!Number.isFinite(cameraAltitude)) return
+    markInteracted()
     pauseAutoRotate()
     scheduleAutoRotateResume()
     const nextAltitude = Math.max(MIN_CAMERA_ALTITUDE, cameraAltitude * ZOOM_STEP_RATIO)
     const targetAltitude = Math.min(cameraAltitude, nextAltitude)
     globeRef.current?.pointOfView({ altitude: targetAltitude }, ZOOM_BUTTON_ANIMATION_MS)
-    // Keep LOD state in sync even if onZoom callbacks are throttled/late.
     setCameraAltitude(targetAltitude)
     const pov = globeRef.current?.pointOfView?.()
     if (pov) maybePreloadRegion(pov.lat, pov.lng, targetAltitude)
-  }, [cameraAltitude, maybePreloadRegion, pauseAutoRotate, scheduleAutoRotateResume])
+  }, [cameraAltitude, markInteracted, maybePreloadRegion, pauseAutoRotate, scheduleAutoRotateResume])
 
   const handleZoomOutClick = useCallback(() => {
     if (!Number.isFinite(cameraAltitude)) return
+    markInteracted()
     pauseAutoRotate()
     scheduleAutoRotateResume()
     const nextAltitude = Math.min(MAX_CAMERA_ALTITUDE, cameraAltitude / ZOOM_STEP_RATIO)
     globeRef.current?.pointOfView({ altitude: nextAltitude }, ZOOM_BUTTON_ANIMATION_MS)
-    // Keep LOD state in sync even if onZoom callbacks are throttled/late.
     setCameraAltitude(nextAltitude)
     const pov = globeRef.current?.pointOfView?.()
     if (pov) maybePreloadRegion(pov.lat, pov.lng, nextAltitude)
-  }, [cameraAltitude, maybePreloadRegion, pauseAutoRotate, scheduleAutoRotateResume])
+  }, [cameraAltitude, markInteracted, maybePreloadRegion, pauseAutoRotate, scheduleAutoRotateResume])
+
+  const handleResetView = useCallback(() => {
+    markInteracted()
+    globeRef.current?.pointOfView(DEFAULT_POV, 900)
+    setCameraAltitude(DEFAULT_POV.altitude)
+    maybePreloadRegion(DEFAULT_POV.lat, DEFAULT_POV.lng, DEFAULT_POV.altitude)
+  }, [markInteracted, maybePreloadRegion])
+
+  const handleToggleAutoRotate = useCallback(() => {
+    markInteracted()
+    setAutoRotateEnabled((prev) => !prev)
+  }, [markInteracted])
+
+  const handleSelectJourney = useCallback(
+    (journey) => {
+      if (!journey) return
+      markInteracted()
+      pauseAutoRotate()
+      scheduleAutoRotateResume()
+      setActiveMarker(null)
+      setLocationQueueSeed(null)
+      setSelectedPeriods(Array.isArray(journey.periods) ? journey.periods : [])
+      globeRef.current?.pointOfView(
+        { lat: journey.lat, lng: journey.lng, altitude: journey.altitude },
+        1200
+      )
+      setCameraAltitude(journey.altitude)
+      maybePreloadRegion(journey.lat, journey.lng, journey.altitude)
+    },
+    [markInteracted, maybePreloadRegion, pauseAutoRotate, scheduleAutoRotateResume]
+  )
+
+  const commandPaletteActions = useMemo(
+    () => [
+      {
+        id: 'reset-view',
+        label: t('palette.actionResetView'),
+        onRun: handleResetView
+      },
+      {
+        id: 'clear-filters',
+        label: t('palette.actionClearFilters'),
+        onRun: () => setSelectedPeriods([])
+      },
+      {
+        id: 'toggle-rotate',
+        label: t('palette.actionToggleRotate'),
+        onRun: handleToggleAutoRotate
+      },
+      {
+        id: 'toggle-lang',
+        label: t('palette.actionToggleLang'),
+        onRun: () => setLocale((prev) => (prev === 'en' ? 'zhHant' : 'en'))
+      }
+    ],
+    [handleResetView, handleToggleAutoRotate, t]
+  )
 
   // Drop selection only when a single-artwork id disappears from the loaded map (e.g. chunk unload).
-  // Do not clear cluster / museum-stack picks — those ids are not in artworkById and clusters were wrongly cleared here before.
   useEffect(() => {
     if (!activeMarker) return
     if (activeMarker.isCluster || activeMarker.isMuseumStack) return
@@ -733,185 +769,259 @@ function App() {
         ? 'thumbs'
         : null
 
-  const periodFilterBottom = isMobileLayout ? 86 : 12
-  const zoomBottom = isMobileLayout ? 156 : selectedItemForPanel ? 22 : 16
+  const globeWidth = !isMobileLayout && inspectorOpen ? Math.max(320, viewport.width - 408) : viewport.width
 
-  return (
+  const langToggle = (
     <div
       style={{
-        position: 'fixed',
-        inset: 0,
-        width: '100%',
-        minHeight: '100dvh',
-        background:
-          'radial-gradient(ellipse 125% 95% at 50% 32%, #101a3b 0%, #0a1230 26%, #090f24 52%, #060916 76%, #04050f 100%)',
-        overflow: 'hidden',
-        fontFamily:
-          "'Playfair Display', 'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', Georgia, 'Times New Roman', serif"
+        display: 'inline-flex',
+        alignItems: 'center',
+        padding: 2,
+        borderRadius: 9,
+        background: 'rgba(255, 255, 255, 0.05)',
+        border: '1px solid rgba(255, 255, 255, 0.09)',
+        flexShrink: 0
       }}
     >
-      <div
+      <button
+        type="button"
+        onClick={() => setLocale('en')}
+        aria-pressed={locale === 'en'}
+        aria-label={t('lang.en')}
         style={{
-          position: 'fixed',
-          top: isMobileLayout ? 'auto' : 12,
-          left: 12,
-          bottom: isMobileLayout ? 12 : 'auto',
-          transform: 'none',
-          zIndex: Z_LEFT_NAV,
-          display: 'flex',
-          flexDirection: 'column',
-          alignItems: 'stretch',
-          gap: 8,
-          width: isMobileLayout ? 'min(320px, calc(100vw - 24px))' : 'min(280px, calc(100vw - 24px))',
-          maxHeight: isMobileLayout ? 'calc(100dvh - 24px)' : 'calc(100dvh - 24px)',
-          overflowY: 'auto',
-          pointerEvents: 'auto',
-          isolation: 'isolate'
+          height: 28,
+          padding: '0 9px',
+          borderRadius: 7,
+          border: 'none',
+          background: locale === 'en' ? 'var(--ag-accent-gold)' : 'transparent',
+          color: locale === 'en' ? '#111521' : 'var(--ag-ink-secondary)',
+          fontSize: 12,
+          fontWeight: 600,
+          cursor: 'pointer',
+          transition: 'all 0.16s ease'
         }}
       >
-        <div
+        EN
+      </button>
+      <button
+        type="button"
+        onClick={() => setLocale('zhHant')}
+        aria-pressed={locale === 'zhHant'}
+        aria-label={t('lang.zhHant')}
+        style={{
+          height: 28,
+          padding: '0 9px',
+          borderRadius: 7,
+          border: 'none',
+          background: locale === 'zhHant' ? 'var(--ag-accent-gold)' : 'transparent',
+          color: locale === 'zhHant' ? '#111521' : 'var(--ag-ink-secondary)',
+          fontSize: 12,
+          fontWeight: 600,
+          cursor: 'pointer',
+          transition: 'all 0.16s ease'
+        }}
+      >
+        繁
+      </button>
+    </div>
+  )
+
+  return (
+    <div className="ag-explore-root">
+      {/* Unified Spatial Top HUD */}
+      {isMobileLayout ? (
+        <header
+          className="ag-glass"
           style={{
+            position: 'fixed',
+            top: 'max(10px, env(safe-area-inset-top, 0px))',
+            left: 'max(10px, env(safe-area-inset-left, 0px))',
+            right: 'max(10px, env(safe-area-inset-right, 0px))',
+            zIndex: Z_TOP_HUD,
+            height: 48,
+            padding: '0 8px 0 12px',
+            borderRadius: 14,
             display: 'flex',
             alignItems: 'center',
             gap: 8,
-            background: 'rgba(32, 22, 14, 0.92)',
-            border: '1px solid rgba(212, 168, 83, 0.35)',
-            borderRadius: 10,
-            padding: '6px 10px',
-            boxShadow: '0 8px 24px rgba(0,0,0,0.35)'
+            pointerEvents: 'auto'
           }}
         >
           <Link
             to="/"
-            style={{ color: '#d4a853', fontSize: 13, textDecoration: 'none', fontWeight: 700 }}
+            className="ag-serif"
+            style={{
+              color: 'var(--ag-accent-gold-bright)',
+              fontSize: 15,
+              fontWeight: 700,
+              textDecoration: 'none',
+              whiteSpace: 'nowrap',
+              flexShrink: 0
+            }}
           >
             Art Globe
           </Link>
-          <span style={{ color: 'rgba(212,168,83,0.35)' }}>|</span>
-          <Link to="/about" style={{ color: '#c4a882', fontSize: 12, textDecoration: 'none' }}>
-            {t('nav.about')}
-          </Link>
-        </div>
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: 8,
-            background: 'rgba(32, 22, 14, 0.92)',
-            border: '1px solid rgba(212, 168, 83, 0.35)',
-            borderRadius: 10,
-            padding: '6px 10px',
-            boxShadow: '0 8px 24px rgba(0,0,0,0.35)'
-          }}
-        >
-          <span style={{ fontSize: 12, color: '#a08060' }}>{t('lang.switch')}</span>
-          <button
-            type="button"
-            onClick={() => setLocale('en')}
-            aria-pressed={locale === 'en'}
+          <SearchBar
+            artworks={allArtworks}
+            searchRecords={selectedPeriods.length ? null : searchRecords}
+            onSelectArtwork={handleGlobalSearchSelect}
+            onSelectJourney={handleSelectJourney}
+            quickActions={commandPaletteActions}
+            onSearchFocus={loadSearchIndexLazy}
+            t={t}
+          />
+          {langToggle}
+        </header>
+      ) : (
+        <>
+          <header
+            className="ag-glass"
             style={{
-              border: locale === 'en' ? '1px solid #d4a853' : '1px solid rgba(212, 168, 83, 0.3)',
-              background: locale === 'en' ? 'rgba(58, 36, 21, 0.9)' : 'rgba(42, 28, 18, 0.75)',
-              color: '#f5e6c8',
-              borderRadius: 8,
-              padding: '5px 10px',
-              cursor: 'pointer',
-              fontSize: 12
-            }}
-          >
-            {t('lang.en')}
-          </button>
-          <button
-            type="button"
-            onClick={() => setLocale('zhHant')}
-            aria-pressed={locale === 'zhHant'}
-            style={{
-              border: locale === 'zhHant' ? '1px solid #d4a853' : '1px solid rgba(212, 168, 83, 0.3)',
-              background: locale === 'zhHant' ? 'rgba(58, 36, 21, 0.9)' : 'rgba(42, 28, 18, 0.75)',
-              color: '#f5e6c8',
-              borderRadius: 8,
-              padding: '5px 10px',
-              cursor: 'pointer',
-              fontSize: 12
-            }}
-          >
-            {t('lang.zhHant')}
-          </button>
-        </div>
-        <SearchBar
-          artworks={allArtworks}
-          searchRecords={selectedPeriods.length ? null : searchRecords}
-          onSelectArtwork={handleGlobalSearchSelect}
-          onSearchFocus={loadSearchIndexLazy}
-          t={t}
-        />
-        {isSupabaseConfigured() ? (
-          <div
-            style={{
+              position: 'fixed',
+              top: 16,
+              left: 16,
+              zIndex: Z_TOP_HUD,
+              height: 50,
+              width: inspectorOpen
+                ? 'min(440px, calc(100vw - 640px))'
+                : 'min(490px, calc(100vw - 360px))',
+              minWidth: 320,
+              padding: '0 10px 0 16px',
+              borderRadius: 15,
               display: 'flex',
-              flexWrap: 'wrap',
-              gap: 8,
-              alignItems: 'flex-start',
-              background: 'rgba(32, 22, 14, 0.92)',
-              border: '1px solid rgba(212, 168, 83, 0.35)',
-              borderRadius: 10,
-              padding: '8px 10px',
-              boxShadow: '0 8px 24px rgba(0,0,0,0.35)'
+              alignItems: 'center',
+              gap: 12,
+              pointerEvents: 'auto',
+              transition: 'width 0.28s var(--ag-ease-spring)'
             }}
           >
-            <div className="flex min-w-0 flex-1 flex-col gap-1">
+            <Link
+              to="/"
+              className="ag-serif"
+              style={{
+                color: 'var(--ag-accent-gold-bright)',
+                fontSize: 16,
+                fontWeight: 700,
+                textDecoration: 'none',
+                whiteSpace: 'nowrap',
+                flexShrink: 0
+              }}
+            >
+              Art Globe
+            </Link>
+            <span
+              aria-hidden="true"
+              style={{ width: 1, height: 18, background: 'rgba(255, 255, 255, 0.12)', flexShrink: 0 }}
+            />
+            <Link
+              to="/about"
+              style={{
+                color: 'var(--ag-ink-secondary)',
+                fontSize: 13,
+                fontWeight: 500,
+                textDecoration: 'none',
+                whiteSpace: 'nowrap',
+                flexShrink: 0
+              }}
+            >
+              {t('nav.about')}
+            </Link>
+            <SearchBar
+              artworks={allArtworks}
+              searchRecords={selectedPeriods.length ? null : searchRecords}
+              onSelectArtwork={handleGlobalSearchSelect}
+              onSelectJourney={handleSelectJourney}
+              quickActions={commandPaletteActions}
+              onSearchFocus={loadSearchIndexLazy}
+              t={t}
+            />
+          </header>
+
+          <div
+            className="ag-glass"
+            style={{
+              position: 'fixed',
+              top: 16,
+              right: inspectorOpen ? 424 : 16,
+              zIndex: Z_TOP_HUD,
+              height: 50,
+              padding: '0 10px',
+              borderRadius: 15,
+              display: 'flex',
+              alignItems: 'center',
+              gap: 8,
+              pointerEvents: 'auto',
+              transition: 'right 0.28s var(--ag-ease-spring)'
+            }}
+          >
+            {langToggle}
+            {isSupabaseConfigured() ? (
               <button
                 type="button"
                 onClick={() => navigate('/submit')}
-                className="block w-full cursor-pointer rounded-lg border border-amber-600/50 bg-[rgba(32,22,14,0.92)] px-3 py-2.5 text-center text-sm font-medium text-amber-500 shadow-[0_8px_24px_rgba(0,0,0,0.35)] transition-all hover:border-amber-500 hover:bg-amber-900/20"
+                className="ag-btn ag-btn-gold"
+                style={{ height: 32, padding: '0 12px', fontSize: 12 }}
               >
                 {t('submit.cta')}
               </button>
-              <p className="text-center text-[11px] leading-tight text-amber-600/80">{t('submit.ctaSub')}</p>
-            </div>
-            {isAdmin ? (
+            ) : null}
+            {isSupabaseConfigured() && isAdmin ? (
               <Link
                 to="/moderate"
-                style={{ color: '#f5e6c8', fontSize: 13, textDecoration: 'none', borderBottom: '1px solid #d4a853' }}
+                className="ag-btn"
+                style={{ height: 32, padding: '0 10px', fontSize: 12, textDecoration: 'none' }}
               >
                 {t('moderate.link')}
               </Link>
             ) : null}
+            <button
+              type="button"
+              aria-label={t('controls.helpAria')}
+              onClick={() => setForceHelpHint((prev) => !prev)}
+              className="ag-btn"
+              style={{ width: 32, height: 32, borderRadius: 9, fontSize: 13, fontWeight: 600 }}
+            >
+              ?
+            </button>
           </div>
-        ) : null}
-      </div>
+        </>
+      )}
+
+      {/* Full-Bleed WebGL 3D Globe Canvas */}
       <div
         style={{
           position: 'fixed',
-          inset: 0,
+          top: 0,
+          left: 0,
+          bottom: 0,
+          width: globeWidth,
           zIndex: 0,
-          width: '100%',
-          height: '100%',
-          minWidth: '100%',
-          minHeight: '100%',
-          pointerEvents: 'auto'
+          pointerEvents: 'auto',
+          transition: 'width 0.28s var(--ag-ease-spring)'
         }}
         onMouseEnter={pauseAutoRotate}
         onMouseLeave={scheduleAutoRotateResume}
-        onMouseDown={pauseAutoRotate}
-        onMouseUp={scheduleAutoRotateResume}
+        onPointerDown={() => {
+          markInteracted()
+          pauseAutoRotate()
+        }}
+        onPointerUp={scheduleAutoRotateResume}
       >
         <Globe
           ref={globeRef}
-          width={viewport.width}
+          width={globeWidth}
           height={viewport.height}
-          backgroundColor="#000008"
+          backgroundColor="rgba(0,0,0,0)"
           showAtmosphere={true}
-          atmosphereColor="rgba(100, 160, 255, 0.45)"
+          atmosphereColor="rgba(110, 168, 255, 0.42)"
           atmosphereAltitude={0.18}
           globeImageUrl={EARTH_BLUE_MARBLE_URL}
           pointsData={visibleArtworks}
           pointLat="lat"
           pointLng="lng"
-          pointColor={(item) => (item.isCluster ? '#d4a853' : '#f5e6c8')}
-          pointAltitude={(item) => (item.isCluster ? 0.016 : 0.006)}
-          pointRadius={(item) => (item.isCluster ? 0.2 : 0.1)}
-          // Use point clicks (even when HTML markers are capped) to restore city clickability.
+          pointColor={(item) => (item.isCluster ? '#d8b36a' : '#f5f0e6')}
+          pointAltitude={(item) => (item.isCluster ? 0.014 : 0.006)}
+          pointRadius={(item) => (item.isCluster ? 0.18 : 0.09)}
           // react-globe.gl notes that `onPointClick` only works reliably when `pointsMerge` is disabled.
           pointsMerge={false}
           htmlElementsData={htmlMarkerData}
@@ -921,50 +1031,25 @@ function App() {
           onGlobeReady={onGlobeReady}
         />
       </div>
-      {selectedItemForPanel && activeMarker && (
-        <div
-          role="presentation"
-          aria-hidden="true"
-          onClick={() => {
-            locationQueueRef.current = null
-            setActiveMarker(null)
-          }}
-          style={{
-            position: 'fixed',
-            inset: 0,
-            zIndex: Z_PANEL_BACKDROP,
-            background: 'rgba(4, 8, 20, 0.45)',
-            pointerEvents: 'auto'
-          }}
-        />
-      )}
+
       <DataLoadingBanner
         t={t}
         phase={loadingPhase}
-        loaded={
-          loadingPhase === 'thumbs' ? thumbProgress.loaded : allArtworksBase.length
-        }
-        total={
-          loadingPhase === 'thumbs'
-            ? thumbProgress.total
-            : totalRecords || allArtworksBase.length
-        }
+        loaded={loadingPhase === 'thumbs' ? thumbProgress.loaded : allArtworksBase.length}
+        total={loadingPhase === 'thumbs' ? thumbProgress.total : totalRecords || allArtworksBase.length}
         error={dataError}
+        isMobileLayout={isMobileLayout}
       />
-      {isBootstrapping && (
-        <div
-          data-testid="globe-bootstrap-scrim"
-          aria-hidden="true"
-          style={{
-            position: 'fixed',
-            inset: 0,
-            zIndex: Z_BOOTSTRAP_SCRIM,
-            pointerEvents: 'all',
-            background: 'transparent'
-          }}
-        />
-      )}
-      <OnboardingCoach t={t} />
+
+      <OnboardingCoach
+        t={t}
+        isMobileLayout={isMobileLayout}
+        inspectorOpen={inspectorOpen}
+        hasInteracted={hasInteracted}
+        forceOpen={forceHelpHint}
+        onDismiss={() => setForceHelpHint(false)}
+      />
+
       <GlobeZoomControls
         t={t}
         cameraAltitude={cameraAltitude}
@@ -972,9 +1057,14 @@ function App() {
         maxAltitude={MAX_CAMERA_ALTITUDE}
         onZoomIn={handleZoomInClick}
         onZoomOut={handleZoomOutClick}
+        onResetView={handleResetView}
+        autoRotateEnabled={autoRotateEnabled}
+        onToggleAutoRotate={handleToggleAutoRotate}
+        isMobileLayout={isMobileLayout}
+        inspectorOpen={inspectorOpen}
         zIndex={Z_ZOOM_CONTROLS}
-        bottomOffset={zoomBottom}
       />
+
       <PeriodFilterPanel
         t={t}
         datasetStats={datasetStats}
@@ -983,10 +1073,11 @@ function App() {
         showAllArtworks={showAllArtworks}
         setShowAllArtworks={setShowAllArtworks}
         isMobileLayout={isMobileLayout}
+        inspectorOpen={inspectorOpen}
         zIndex={Z_STATS_PERIOD}
-        bottomOffset={periodFilterBottom}
       />
-      {selectedItemForPanel && activeMarker && (
+
+      {inspectorOpen && (
         <ArtworkSidePanel
           key={
             activeMarker.isCluster
@@ -995,7 +1086,7 @@ function App() {
           }
           item={selectedItemForPanel}
           onClose={() => {
-            locationQueueRef.current = null
+            setLocationQueueSeed(null)
             setActiveMarker(null)
           }}
           dataReady={dataReady}
@@ -1004,9 +1095,10 @@ function App() {
           locationIndex={locationIndex}
           onNavigateLocation={navigateLocation}
           presentModeOpen={Boolean(presentArtwork)}
+          isMobileLayout={isMobileLayout}
           onSelectArtwork={(art) => {
             if (selectedItemForPanel?.isClusterPicker) {
-              locationQueueRef.current = selectedItemForPanel.clusterArtworks ?? null
+              setLocationQueueSeed(selectedItemForPanel.clusterArtworks ?? null)
             }
             setActiveMarker(art)
             focusOnArtwork(art, getZoomInAltitude(cameraAltitude))
@@ -1014,6 +1106,7 @@ function App() {
           t={t}
         />
       )}
+
       {presentArtwork && (
         <PresentModeOverlay
           artwork={presentArtwork}
@@ -1026,20 +1119,20 @@ function App() {
           t={t}
         />
       )}
+
       {clusterHint && (
         <div
           role="status"
           aria-live="polite"
           aria-atomic="true"
+          className="ag-glass"
           style={{
             position: 'fixed',
             left: '50%',
-            bottom: isMobileLayout ? 208 : 86,
+            bottom: isMobileLayout ? 96 : 112,
             transform: 'translateX(-50%)',
             zIndex: Z_CLUSTER_HINT,
-            background: 'rgba(42, 28, 18, 0.92)',
-            border: '1px solid rgba(212, 168, 83, 0.35)',
-            color: '#f5e6c8',
+            color: 'var(--ag-ink-primary)',
             borderRadius: 999,
             padding: '8px 14px',
             fontSize: 12

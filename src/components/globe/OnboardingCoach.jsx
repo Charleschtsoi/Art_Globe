@@ -1,122 +1,103 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 
 const STORAGE_KEY = 'art-globe-onboarding-done'
 
-const STEPS = [
-  { key: 'onboarding.step1', position: 'center' },
-  { key: 'onboarding.step2', position: 'left' },
-  { key: 'onboarding.step3', position: 'bottom-left' }
-]
+function readDismissedInitial() {
+  try {
+    return localStorage.getItem(STORAGE_KEY) === '1'
+  } catch {
+    return false
+  }
+}
 
-export function OnboardingCoach({ t, onDismiss }) {
-  const [step, setStep] = useState(0)
-  const [visible, setVisible] = useState(false)
+export function OnboardingCoach({
+  t,
+  isMobileLayout = false,
+  inspectorOpen = false,
+  hasInteracted = false,
+  forceOpen = false,
+  onDismiss
+}) {
+  const [dismissed, setDismissed] = useState(readDismissedInitial)
+  const visible = forceOpen || !dismissed
 
-  useEffect(() => {
-    try {
-      if (localStorage.getItem(STORAGE_KEY) === '1') return
-      setVisible(true)
-    } catch {
-      /* ignore */
-    }
-  }, [])
-
-  const dismiss = () => {
+  const dismiss = useCallback(() => {
     try {
       localStorage.setItem(STORAGE_KEY, '1')
     } catch {
       /* ignore */
     }
-    setVisible(false)
+    setDismissed(true)
     onDismiss?.()
-  }
+  }, [onDismiss])
 
-  const next = () => {
-    if (step >= STEPS.length - 1) {
+  useEffect(() => {
+    if (!visible || forceOpen || !hasInteracted) return undefined
+    const timer = window.setTimeout(() => {
       dismiss()
-      return
-    }
-    setStep((s) => s + 1)
-  }
+    }, 900)
+    return () => window.clearTimeout(timer)
+  }, [visible, forceOpen, hasInteracted, dismiss])
 
-  if (!visible) return null
-
-  const current = STEPS[step]
-  const positionStyles = {
-    center: { top: '50%', left: '50%', transform: 'translate(-50%, -50%)' },
-    left: { top: 120, left: 16 },
-    'bottom-left': { bottom: 200, left: 16 }
-  }
+  if (!visible || inspectorOpen) return null
 
   return (
-    <>
-      <div
-        role="presentation"
-        onClick={next}
+    <div
+      role="status"
+      aria-live="polite"
+      className="ag-glass"
+      style={{
+        position: 'fixed',
+        left: '50%',
+        top: isMobileLayout ? 'auto' : 76,
+        bottom: isMobileLayout ? 'max(22px, env(safe-area-inset-bottom, 0px))' : 'auto',
+        transform: 'translateX(-50%)',
+        zIndex: 10025,
+        display: 'flex',
+        alignItems: 'center',
+        gap: 10,
+        padding: '8px 12px 8px 14px',
+        borderRadius: 999,
+        maxWidth: 'calc(100vw - 88px)',
+        color: 'var(--ag-ink-primary)',
+        pointerEvents: 'auto',
+        animation: 'agFadeUp 0.28s var(--ag-ease-spring)'
+      }}
+    >
+      <span
+        aria-hidden="true"
         style={{
-          position: 'fixed',
-          inset: 0,
-          zIndex: 10040,
-          background: 'rgba(4, 8, 20, 0.55)',
-          pointerEvents: 'auto'
+          width: 6,
+          height: 6,
+          borderRadius: '50%',
+          background: 'var(--ag-accent-gold)',
+          flexShrink: 0
         }}
       />
-      <div
-        role="dialog"
-        aria-labelledby="onboarding-title"
+      <span style={{ fontSize: 12, color: 'var(--ag-ink-primary)', lineHeight: 1.35 }}>
+        {isMobileLayout ? t('onboarding.gestureHintMobile') : t('onboarding.gestureHint')}
+      </span>
+      <button
+        type="button"
+        onClick={dismiss}
+        aria-label={t('onboarding.done')}
         style={{
-          position: 'fixed',
-          ...positionStyles[current.position],
-          zIndex: 10045,
-          maxWidth: 300,
-          background: 'rgba(32, 22, 14, 0.96)',
-          border: '1px solid rgba(212, 168, 83, 0.45)',
-          borderRadius: 12,
-          padding: '16px 18px',
-          color: '#f5e6c8',
-          boxShadow: '0 12px 40px rgba(0,0,0,0.5)',
-          pointerEvents: 'auto'
+          border: 'none',
+          background: 'rgba(255, 255, 255, 0.08)',
+          color: 'var(--ag-ink-secondary)',
+          borderRadius: 999,
+          width: 24,
+          height: 24,
+          display: 'inline-flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          fontSize: 13,
+          cursor: 'pointer',
+          flexShrink: 0
         }}
       >
-        <p id="onboarding-title" style={{ margin: 0, fontSize: 14, fontWeight: 700, lineHeight: 1.4 }}>
-          {t(current.key)}
-        </p>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 14 }}>
-          <span style={{ fontSize: 11, color: '#a08060' }}>
-            {step + 1} / {STEPS.length}
-          </span>
-          <div style={{ display: 'flex', gap: 8 }}>
-            <button
-              type="button"
-              onClick={dismiss}
-              style={{
-                border: 'none',
-                background: 'transparent',
-                color: '#a08060',
-                fontSize: 12,
-                cursor: 'pointer'
-              }}
-            >
-              {t('onboarding.skip')}
-            </button>
-            <button
-              type="button"
-              onClick={next}
-              style={{
-                border: '1px solid #d4a853',
-                background: 'rgba(212, 168, 83, 0.15)',
-                color: '#f5e6c8',
-                borderRadius: 8,
-                padding: '6px 12px',
-                fontSize: 12,
-                cursor: 'pointer'
-              }}
-            >
-              {step >= STEPS.length - 1 ? t('onboarding.done') : t('onboarding.next')}
-            </button>
-          </div>
-        </div>
-      </div>
-    </>
+        ×
+      </button>
+    </div>
   )
 }

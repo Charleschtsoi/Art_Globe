@@ -1,42 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef } from 'react'
-import LazyArtworkImage from './LazyArtworkImage.jsx'
 import { formatGeoCue, getTeachingSummary } from '../lib/teachingSummary.js'
-
-const overlayStyle = {
-  position: 'fixed',
-  inset: 0,
-  zIndex: 10060,
-  display: 'grid',
-  gridTemplateRows: 'auto 1fr',
-  background: 'rgba(8, 6, 4, 0.72)',
-  backdropFilter: 'blur(2px)',
-  isolation: 'isolate'
-}
-
-const cardStyle = {
-  margin: 'clamp(12px, 2vh, 24px)',
-  marginTop: 0,
-  display: 'grid',
-  gridTemplateColumns: 'minmax(0, 1.15fr) minmax(0, 0.85fr)',
-  gap: 'clamp(16px, 2.5vw, 32px)',
-  minHeight: 0,
-  background: 'rgba(32, 22, 14, 0.97)',
-  border: '1px solid rgba(212, 168, 83, 0.35)',
-  borderRadius: 16,
-  boxShadow: '0 24px 80px rgba(0, 0, 0, 0.55)',
-  overflow: 'hidden'
-}
-
-const btnStyle = {
-  border: '1px solid rgba(212, 168, 83, 0.4)',
-  background: 'rgba(42, 28, 18, 0.9)',
-  color: '#f5e6c8',
-  borderRadius: 8,
-  padding: '8px 14px',
-  cursor: 'pointer',
-  fontSize: 14,
-  fontWeight: 600
-}
+import { resolveValidatedPeriod } from '../lib/artworkQuality.js'
+import ZoomableArtworkStage from './ZoomableArtworkStage.jsx'
 
 export default function PresentModeOverlay({
   artwork,
@@ -59,9 +24,11 @@ export default function PresentModeOverlay({
     artwork?.displayMuseumName ?? artwork?.museumName ?? artwork?.current_location?.museum ?? ''
   const city = artwork?.displayCity ?? artwork?.current_location?.city ?? ''
   const country = artwork?.displayCountry ?? artwork?.current_location?.country ?? ''
-  const periodKey = String(artwork?.time_period ?? artwork?.timePeriod ?? '')
+  const periodKey = String(artwork?.displayPeriod ?? resolveValidatedPeriod(artwork) ?? '')
   const periodLabel =
-    periodKey && periodKey !== 'unknown' ? t(`period.${periodKey}`) : ''
+    periodKey && periodKey !== 'unknown' && t(`period.${periodKey}`) !== `period.${periodKey}`
+      ? t(`period.${periodKey}`)
+      : ''
   const geoCue = formatGeoCue(artwork?.lat, artwork?.lng)
   const summary = useMemo(() => getTeachingSummary(artwork, { t }), [artwork, t])
   const sourceUrl = String(artwork?.sourceUrl ?? '').trim()
@@ -107,180 +74,254 @@ export default function PresentModeOverlay({
 
   return (
     <div
-      ref={dialogRef}
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="present-mode-title"
-      tabIndex={-1}
-      style={overlayStyle}
       data-testid="present-mode-overlay"
+      style={{
+        position: 'fixed',
+        inset: 0,
+        zIndex: 10060,
+        background: 'rgba(7, 9, 14, 0.97)',
+        backdropFilter: 'blur(18px)',
+        WebkitBackdropFilter: 'blur(18px)',
+        isolation: 'isolate',
+        display: 'flex',
+        flexDirection: 'column',
+        fontFamily: 'var(--font-sans)',
+        color: 'var(--ag-ink-primary)'
+      }}
     >
       <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="present-mode-title"
+        tabIndex={-1}
         style={{
           display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: 12,
-          padding: 'clamp(12px, 2vh, 20px) clamp(16px, 3vw, 28px)',
-          flexWrap: 'wrap'
+          flexDirection: 'column',
+          flex: 1,
+          minHeight: 0,
+          outline: 'none'
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-          <button type="button" onClick={onClose} style={btnStyle} aria-label={t('present.exitAria')}>
-            {t('present.exit')}
-          </button>
-          {periodLabel ? (
+        <header
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 12,
+            padding: 'clamp(12px, 2vh, 18px) clamp(16px, 3vw, 28px)',
+            borderBottom: '1px solid rgba(255, 255, 255, 0.08)',
+            flexWrap: 'wrap',
+            flexShrink: 0
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              onClick={onClose}
+              className="ag-btn"
+              style={{ height: 36, padding: '0 14px', fontSize: 13 }}
+              aria-label={t('present.exitAria')}
+            >
+              {t('present.exit')}
+            </button>
+            {periodLabel ? (
+              <span
+                style={{
+                  fontSize: 12,
+                  fontWeight: 600,
+                  color: 'var(--ag-accent-gold-bright)',
+                  background: 'rgba(216, 179, 106, 0.14)',
+                  border: '1px solid rgba(216, 179, 106, 0.32)',
+                  borderRadius: 999,
+                  padding: '5px 12px'
+                }}
+              >
+                {periodLabel}
+                {year && year !== t('unknown.year') ? ` · ${year}` : ''}
+              </span>
+            ) : null}
+          </div>
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <button
+              type="button"
+              disabled={!canPrev}
+              onClick={() => onNavigate?.(queueIndex - 1)}
+              className="ag-btn"
+              style={{ height: 36, padding: '0 14px', fontSize: 13 }}
+              aria-label={t('present.prevAria')}
+            >
+              {t('present.prev')}
+            </button>
             <span
               style={{
                 fontSize: 13,
-                fontWeight: 700,
-                color: '#d4a853',
-                border: '1px solid rgba(212, 168, 83, 0.35)',
-                borderRadius: 999,
-                padding: '4px 12px'
+                color: 'var(--ag-ink-secondary)',
+                minWidth: 64,
+                textAlign: 'center',
+                fontVariantNumeric: 'tabular-nums'
               }}
             >
-              {periodLabel}
-              {year && year !== t('unknown.year') ? ` · ${year}` : ''}
+              {queue.length > 1 ? `${queueIndex + 1} / ${queue.length}` : ''}
             </span>
-          ) : null}
-        </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <button
-            type="button"
-            disabled={!canPrev}
-            onClick={() => onNavigate?.(queueIndex - 1)}
-            style={{ ...btnStyle, opacity: canPrev ? 1 : 0.45, cursor: canPrev ? 'pointer' : 'default' }}
-            aria-label={t('present.prevAria')}
-          >
-            {t('present.prev')}
-          </button>
-          <span style={{ fontSize: 13, color: '#c4a882', minWidth: 64, textAlign: 'center' }}>
-            {queue.length > 1 ? `${queueIndex + 1} / ${queue.length}` : ''}
-          </span>
-          <button
-            type="button"
-            disabled={!canNext}
-            onClick={() => onNavigate?.(queueIndex + 1)}
-            style={{ ...btnStyle, opacity: canNext ? 1 : 0.45, cursor: canNext ? 'pointer' : 'default' }}
-            aria-label={t('present.nextAria')}
-          >
-            {t('present.next')}
-          </button>
-        </div>
-      </div>
+            <button
+              type="button"
+              disabled={!canNext}
+              onClick={() => onNavigate?.(queueIndex + 1)}
+              className="ag-btn"
+              style={{ height: 36, padding: '0 14px', fontSize: 13 }}
+              aria-label={t('present.nextAria')}
+            >
+              {t('present.next')}
+            </button>
+          </div>
+        </header>
 
-      <div
-        className="present-mode-card"
-        style={{
-          ...cardStyle,
-          gridTemplateColumns: isMobileLayout ? '1fr' : 'minmax(0, 1.15fr) minmax(0, 0.85fr)'
-        }}
-      >
         <div
+          className="present-mode-card ag-scroll"
           style={{
+            flex: 1,
             minHeight: 0,
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            background: '#1a120c',
-            padding: 'clamp(12px, 2vw, 24px)',
-            borderRight: isMobileLayout ? 'none' : '1px solid rgba(212, 168, 83, 0.15)',
-            borderBottom: isMobileLayout ? '1px solid rgba(212, 168, 83, 0.15)' : 'none'
+            margin: isMobileLayout ? 12 : 'clamp(16px, 2.5vh, 28px)',
+            display: 'grid',
+            gridTemplateColumns: isMobileLayout ? '1fr' : 'minmax(0, 1.25fr) minmax(0, 0.75fr)',
+            gap: isMobileLayout ? 16 : 'clamp(20px, 3vw, 36px)',
+            overflowY: isMobileLayout ? 'auto' : 'hidden',
+            alignItems: 'stretch'
           }}
         >
           <div
             style={{
-              width: '100%',
-              height: 'min(62vh, 520px)',
+              minHeight: 0,
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center'
             }}
           >
-            <LazyArtworkImage
+            <ZoomableArtworkStage
               artwork={artwork}
-              size="detail"
               enabled={dataReady}
               alt={title}
-              objectFit="contain"
-              style={{ maxHeight: '100%' }}
+              height={isMobileLayout ? '44vh' : '100%'}
+              showHint={!isMobileLayout}
+              t={t}
             />
           </div>
-        </div>
-
-        <div
-          style={{
-            padding: 'clamp(16px, 2.5vw, 28px)',
-            overflow: 'auto',
-            color: '#c4a882',
-            minHeight: 0
-          }}
-        >
-          <p ref={liveRef} className="sr-only" aria-live="polite" />
-          <h2
-            id="present-mode-title"
-            style={{
-              margin: '0 0 8px',
-              fontSize: 'clamp(24px, 3.2vw, 36px)',
-              lineHeight: 1.2,
-              color: '#f5e6c8'
-            }}
-          >
-            {title}
-          </h2>
-          <p style={{ margin: '0 0 20px', fontSize: 'clamp(16px, 2vw, 22px)', color: '#d4a882' }}>
-            {artist}
-            {year && year !== t('unknown.year') ? ` · ${year}` : ''}
-          </p>
 
           <div
+            className="ag-scroll"
             style={{
-              marginBottom: 20,
-              padding: '14px 16px',
-              borderRadius: 10,
-              background: 'rgba(42, 28, 18, 0.75)',
-              border: '1px solid rgba(212, 168, 83, 0.25)'
+              background: 'rgba(15, 19, 30, 0.92)',
+              border: '1px solid rgba(255, 255, 255, 0.09)',
+              borderRadius: 18,
+              padding: 'clamp(18px, 2.6vw, 30px)',
+              overflowY: isMobileLayout ? 'visible' : 'auto',
+              color: 'var(--ag-ink-secondary)',
+              minHeight: 0,
+              display: 'flex',
+              flexDirection: 'column'
             }}
           >
-            <div style={{ fontSize: 12, fontWeight: 700, color: '#d4a853', marginBottom: 6 }}>
-              {t('present.locationHeading')}
-            </div>
-            <div style={{ fontSize: 'clamp(15px, 1.8vw, 18px)', color: '#f5e6c8', fontWeight: 600 }}>
-              {museum || t('unknown.museum')}
-            </div>
-            {locationLine ? (
-              <div style={{ fontSize: 'clamp(14px, 1.6vw, 17px)', marginTop: 4 }}>{locationLine}</div>
-            ) : null}
-            {geoCue ? (
-              <div style={{ fontSize: 12, marginTop: 8, color: '#a08060' }}>
-                {t('present.geoCue', { coords: geoCue })}
-              </div>
-            ) : null}
-          </div>
-
-          {medium && medium !== t('unknown.medium') ? (
-            <p style={{ margin: '0 0 16px', fontSize: 15 }}>
-              <strong style={{ color: '#f5e6c8' }}>{t('panel.medium')}:</strong> {medium}
+            <p ref={liveRef} className="sr-only" aria-live="polite" />
+            <h2
+              id="present-mode-title"
+              className="ag-serif"
+              style={{
+                margin: '0 0 8px',
+                fontSize: 'clamp(24px, 3vw, 36px)',
+                fontWeight: 600,
+                lineHeight: 1.2,
+                color: 'var(--ag-ink-primary)'
+              }}
+            >
+              {title}
+            </h2>
+            <p
+              style={{
+                margin: '0 0 22px',
+                fontSize: 'clamp(15px, 1.8vw, 20px)',
+                color: 'var(--ag-accent-gold)',
+                fontWeight: 500
+              }}
+            >
+              {artist}
+              {year && year !== t('unknown.year') ? ` · ${year}` : ''}
             </p>
-          ) : null}
 
-          <div style={{ fontSize: 'clamp(15px, 1.7vw, 20px)', lineHeight: 1.65, color: '#e8d4b8' }}>
-            {summary}
-          </div>
-
-          {sourceUrl ? (
-            <p style={{ marginTop: 20, marginBottom: 0 }}>
-              <a
-                href={sourceUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                style={{ color: '#d4a853', fontSize: 14 }}
+            <div
+              style={{
+                marginBottom: 20,
+                padding: '14px 16px',
+                borderRadius: 12,
+                background: 'rgba(255, 255, 255, 0.04)',
+                border: '1px solid rgba(255, 255, 255, 0.08)'
+              }}
+            >
+              <div
+                style={{
+                  fontSize: 11,
+                  fontWeight: 600,
+                  textTransform: 'uppercase',
+                  letterSpacing: '0.08em',
+                  color: 'var(--ag-accent-gold)',
+                  marginBottom: 6
+                }}
               >
-                {t('present.openSource')}
-              </a>
-            </p>
-          ) : null}
+                {t('present.locationHeading')}
+              </div>
+              <div
+                style={{
+                  fontSize: 'clamp(15px, 1.6vw, 18px)',
+                  color: 'var(--ag-ink-primary)',
+                  fontWeight: 600
+                }}
+              >
+                {museum || t('unknown.museum')}
+              </div>
+              {locationLine ? (
+                <div style={{ fontSize: 'clamp(13px, 1.4vw, 16px)', marginTop: 4, color: 'var(--ag-ink-secondary)' }}>
+                  {locationLine}
+                </div>
+              ) : null}
+              {geoCue ? (
+                <div style={{ fontSize: 12, marginTop: 8, color: '#9e978b', fontVariantNumeric: 'tabular-nums' }}>
+                  {t('present.geoCue', { coords: geoCue })}
+                </div>
+              ) : null}
+            </div>
+
+            {medium && medium !== t('unknown.medium') ? (
+              <p style={{ margin: '0 0 16px', fontSize: 14, color: 'var(--ag-ink-secondary)' }}>
+                <strong style={{ color: 'var(--ag-ink-primary)', fontWeight: 600 }}>{t('panel.medium')}:</strong>{' '}
+                {medium}
+              </p>
+            ) : null}
+
+            <div
+              style={{
+                fontSize: 'clamp(15px, 1.55vw, 18px)',
+                lineHeight: 1.7,
+                color: '#e5dfd4'
+              }}
+            >
+              {summary}
+            </div>
+
+            {sourceUrl ? (
+              <p style={{ marginTop: 'auto', paddingTop: 22, marginBottom: 0 }}>
+                <a
+                  href={sourceUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="ag-btn ag-btn-gold"
+                  style={{ height: 36, padding: '0 14px', textDecoration: 'none', fontSize: 13 }}
+                >
+                  {t('present.openSource')}
+                </a>
+              </p>
+            ) : null}
+          </div>
         </div>
       </div>
     </div>
